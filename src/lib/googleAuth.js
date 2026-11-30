@@ -1,3 +1,4 @@
+// ARCHIVED — not wired into the app any more (ARCHITECTURE.md §7). Kept in case it's revisited.
 // OAuth access via Google Identity Services (loaded in index.html) — see
 // ARCHITECTURE.md §7 ("Google Calendar integration"). Deliberately scoped
 // to calendar.readonly and deliberately NOT persisted anywhere: the access

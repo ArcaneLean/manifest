@@ -1,27 +1,31 @@
 import { useRef, useState } from "react";
-import { X, Download, Upload, RefreshCw } from "lucide-react";
+import { X, Download, Upload, Copy, ClipboardPaste } from "lucide-react";
 import { COLORS } from "../theme/colors.js";
 import { ConfirmDialog } from "./ConfirmDialog.jsx";
-import { getValidDriveToken } from "../lib/driveAuth.js";
-import { listBackupFiles, downloadBackupFile as downloadDriveBackup } from "../lib/driveBackup.js";
-import { downloadBackupFile, readBackupFile } from "../lib/backupFile.js";
+import { downloadBackupFile, copyBackupToClipboard, readBackupFile, parseBackupText } from "../lib/backupFile.js";
 import { summarizeSnapshot, restoreBackupSnapshot } from "../lib/backupSnapshot.js";
 
-// Export + restore for the local dataset — see ARCHITECTURE.md §7 ("Drive
-// backup"). Restore is always manual and whole-dataset: pick a snapshot
-// (any device's Drive file, or a local file), review its record counts,
-// confirm, then the page reloads onto the restored data. Same bottom-sheet
-// treatment as ManageCalendarsModal.
-export function BackupsModal({ driveConfigured, driveConnected, onClose }) {
-  const [driveFiles, setDriveFiles] = useState(null);
-  const [busy, setBusy] = useState(null); // null | "drive" | "export" | "restore" | fileId
+// Export + restore for the local dataset — see ARCHITECTURE.md §7
+// ("Backups"). Restore is always manual and whole-dataset: pick a snapshot
+// (a file, or JSON pasted in), review its record counts, confirm, then the
+// page reloads onto the restored data.
+//
+// Copy / paste exist for WebView wrappers that can't download or pick files
+// (saveFile.js); the clipboard works there regardless. (Drive backup used
+// to live here too — archived, see §7.)
+export function BackupsModal({ onClose }) {
+  const [busy, setBusy] = useState(null); // null | "export" | "copy" | "file" | "paste" | "restore"
   const [error, setError] = useState(null);
+  const [note, setNote] = useState(null);
   const [pending, setPending] = useState(null); // { snapshot, source, summary }
+  const [pasting, setPasting] = useState(false);
+  const [pasted, setPasted] = useState("");
   const fileInputRef = useRef(null);
 
   const run = async (key, fn) => {
     setBusy(key);
     setError(null);
+    setNote(null);
     try {
       await fn();
     } catch (err) {
@@ -36,19 +40,15 @@ export function BackupsModal({ driveConfigured, driveConnected, onClose }) {
     setPending({ snapshot, source, summary });
   };
 
-  // Not connected yet → the consent popup is needed; this runs straight
-  // from a click, so the browser allows it.
-  const loadDriveFiles = () =>
-    run("drive", async () => {
-      const token = await getValidDriveToken({ interactive: !driveConnected });
-      setDriveFiles(await listBackupFiles(token));
+  const exportFile = () =>
+    run("export", async () => {
+      if (await downloadBackupFile()) setNote("$ exported backup file");
     });
 
-  const pickDriveFile = (file) =>
-    run(file.id, async () => {
-      const token = await getValidDriveToken({ interactive: !driveConnected });
-      const snapshot = await downloadDriveBackup(token, file.id);
-      await stage(snapshot, `drive · ${deviceLabel(file)} · ${formatTime(file.modifiedAt)}`);
+  const copyBackup = () =>
+    run("copy", async () => {
+      const chars = await copyBackupToClipboard();
+      setNote(`$ copied backup to clipboard · ${Math.round(chars / 1024)} kb`);
     });
 
   const pickLocalFile = (e) => {
@@ -57,6 +57,8 @@ export function BackupsModal({ driveConfigured, driveConnected, onClose }) {
     if (!file) return;
     run("file", async () => stage(await readBackupFile(file), `file · ${file.name}`));
   };
+
+  const loadPasted = () => run("paste", async () => stage(parseBackupText(pasted.trim()), "pasted json"));
 
   const confirmRestore = () =>
     run("restore", async () => {
@@ -92,8 +94,8 @@ export function BackupsModal({ driveConfigured, driveConnected, onClose }) {
           </span>
         </div>
 
-        <div style={{ display: "flex", gap: "10px", marginBottom: "18px" }}>
-          <button onClick={() => run("export", downloadBackupFile)} disabled={!!busy} style={actionButton}>
+        <div style={{ display: "flex", gap: "10px", marginBottom: "10px" }}>
+          <button onClick={exportFile} disabled={!!busy} style={actionButton}>
             <Download size={13} color={COLORS.amber} /> export to file
           </button>
           <button onClick={() => fileInputRef.current?.click()} disabled={!!busy} style={actionButton}>
@@ -101,47 +103,42 @@ export function BackupsModal({ driveConfigured, driveConnected, onClose }) {
           </button>
           <input ref={fileInputRef} type="file" accept="application/json,.json" onChange={pickLocalFile} style={{ display: "none" }} />
         </div>
+        <div style={{ display: "flex", gap: "10px", marginBottom: "6px" }}>
+          <button onClick={copyBackup} disabled={!!busy} style={actionButton}>
+            <Copy size={13} color={COLORS.amber} /> copy to clipboard
+          </button>
+          <button onClick={() => setPasting((p) => !p)} disabled={!!busy} style={actionButton}>
+            <ClipboardPaste size={13} color={COLORS.amber} /> paste to restore
+          </button>
+        </div>
 
-        {driveConfigured && (
-          <>
-            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "6px" }}>
-              <span style={sectionLabel}>restore from drive</span>
-              <span onClick={busy ? undefined : loadDriveFiles} title="list drive backups" style={{ cursor: busy ? "default" : "pointer" }}>
-                <RefreshCw size={13} color={COLORS.dim} className={busy === "drive" ? "spin" : undefined} />
-              </span>
-            </div>
-            {driveFiles === null && busy !== "drive" && (
-              <div onClick={loadDriveFiles} style={{ ...hint, cursor: "pointer", color: COLORS.amber }}>
-                $ list backups from every device
-              </div>
-            )}
-            {driveFiles?.length === 0 && <div style={hint}>// no backups on drive yet</div>}
-            {driveFiles?.map((file) => (
-              <div
-                key={file.id}
-                onClick={busy ? undefined : () => pickDriveFile(file)}
-                style={{
-                  display: "flex",
-                  alignItems: "center",
-                  gap: "10px",
-                  borderBottom: `1px solid ${COLORS.border}`,
-                  padding: "10px 0",
-                  cursor: busy ? "default" : "pointer",
-                  fontSize: "13px",
-                }}
-              >
-                <span style={{ flex: 1, minWidth: 0, color: COLORS.text }}>
-                  {deviceLabel(file)}
-                  <span style={{ color: COLORS.dim }}> · {formatTime(file.modifiedAt)}</span>
-                </span>
-                <span style={{ color: COLORS.dim, fontSize: "11.5px" }}>
-                  {busy === file.id ? <RefreshCw size={12} color={COLORS.dim} className="spin" /> : formatSize(file.size)}
-                </span>
-              </div>
-            ))}
-          </>
+        {pasting && (
+          <div style={{ marginTop: "10px" }}>
+            <textarea
+              value={pasted}
+              onChange={(e) => setPasted(e.target.value)}
+              placeholder="paste backup json here"
+              rows={5}
+              style={{
+                width: "100%",
+                boxSizing: "border-box",
+                background: COLORS.bg,
+                border: `1px solid ${COLORS.border}`,
+                borderRadius: "6px",
+                color: COLORS.text,
+                fontFamily: "'IBM Plex Mono', monospace",
+                fontSize: "11.5px",
+                padding: "8px",
+                resize: "vertical",
+              }}
+            />
+            <button onClick={loadPasted} disabled={!!busy || !pasted.trim()} style={{ ...actionButton, width: "100%", marginTop: "6px" }}>
+              review pasted backup
+            </button>
+          </div>
         )}
 
+        {note && <div style={{ ...hint, color: COLORS.sage }}>{note}</div>}
         {error && <div style={{ ...hint, color: "#c47b8b", marginTop: "12px" }}>! {error}</div>}
       </div>
 
@@ -170,18 +167,6 @@ export function BackupsModal({ driveConfigured, driveConnected, onClose }) {
       )}
     </div>
   );
-}
-
-function deviceLabel(file) {
-  return file.isThisDevice ? "this device" : `device ${file.deviceId.slice(0, 8)}`;
-}
-
-function formatTime(ms) {
-  return new Date(ms).toLocaleString("en-GB", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" }).toLowerCase();
-}
-
-function formatSize(bytes) {
-  return bytes < 1024 ? `${bytes} b` : `${Math.round(bytes / 1024)} kb`;
 }
 
 const sectionLabel = { fontSize: "11px", color: COLORS.dim, letterSpacing: "1px", textTransform: "uppercase" };

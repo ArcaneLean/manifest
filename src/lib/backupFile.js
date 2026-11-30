@@ -1,24 +1,33 @@
-// Local-file counterpart to the Drive backup — see ARCHITECTURE.md §7
-// ("Drive backup"). Same snapshot format as driveBackup.js, just saved to /
-// read from a file the user picks, so moving data between origins or
-// devices works without Google being configured at all.
+// Local-file export / import of the whole dataset — the snapshot format is
+// backupSnapshot.js's. See ARCHITECTURE.md §7 ("Backups").
 import { buildBackupSnapshot } from "./backupSnapshot.js";
+import { saveTextFile, copyText } from "./saveFile.js";
 
+function backupFilename(snapshot) {
+  return `manifest-backup-${new Date(snapshot.exportedAt).toISOString().slice(0, 10)}.json`;
+}
+
+// Resolves false if the user cancelled the (Android wrapper's) save picker.
 export async function downloadBackupFile() {
   const snapshot = await buildBackupSnapshot();
-  const blob = new Blob([JSON.stringify(snapshot)], { type: "application/json" });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = `manifest-backup-${new Date(snapshot.exportedAt).toISOString().slice(0, 10)}.json`;
-  a.click();
-  URL.revokeObjectURL(url);
+  return saveTextFile(backupFilename(snapshot), JSON.stringify(snapshot));
+}
+
+export async function copyBackupToClipboard() {
+  const snapshot = await buildBackupSnapshot();
+  const text = JSON.stringify(snapshot);
+  await copyText(text);
+  return text.length;
 }
 
 export async function readBackupFile(file) {
+  return parseBackupText(await file.text());
+}
+
+export function parseBackupText(text) {
   try {
-    return JSON.parse(await file.text());
+    return JSON.parse(text);
   } catch {
-    throw new Error("file isn't valid JSON");
+    throw new Error("that isn't valid JSON");
   }
 }

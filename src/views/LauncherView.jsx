@@ -2,8 +2,6 @@ import { useState } from "react";
 import { ListChecks, Hourglass, Clock, Flame, ListFilter, CloudSun, ChevronRight, ArchiveRestore, Briefcase, Wallet, GitBranch, Gamepad2 } from "lucide-react";
 import { COLORS } from "../theme/colors.js";
 import { useClock } from "../hooks/useClock.js";
-import { useDriveBackup } from "../hooks/useDriveBackup.js";
-import { DriveBackupButton } from "../components/DriveBackupButton.jsx";
 import { BackupsModal } from "../components/BackupsModal.jsx";
 import { VersionsModal } from "../components/VersionsModal.jsx";
 import { IS_PREVIEW } from "../lib/channel.js";
@@ -31,7 +29,6 @@ export default function LauncherView({ onOpen }) {
   const now = useClock();
   const dateStr = now.toLocaleDateString("en-GB", { weekday: "short", day: "2-digit", month: "short" }).toLowerCase();
   const timeStr = now.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", hour12: false });
-  const drive = useDriveBackup();
   const [backupsOpen, setBackupsOpen] = useState(false);
   const [versionsOpen, setVersionsOpen] = useState(false);
 
@@ -64,16 +61,6 @@ export default function LauncherView({ onOpen }) {
               <button onClick={() => setBackupsOpen(true)} title="export / restore backups" style={headerIconButton}>
                 <ArchiveRestore size={13} color={COLORS.dim} />
               </button>
-              <DriveBackupButton
-                configured={drive.configured}
-                connected={drive.connected}
-                status={drive.status}
-                error={drive.error}
-                lastBackupAt={drive.lastBackupAt}
-                onConnect={drive.connect}
-                onBackupNow={drive.backupNow}
-                onDisconnect={drive.disconnect}
-              />
             </div>
           </div>
         </div>
@@ -111,13 +98,13 @@ export default function LauncherView({ onOpen }) {
       </div>
       {versionsOpen && <VersionsModal onClose={() => setVersionsOpen(false)} />}
       {backupsOpen && (
-        <BackupsModal driveConfigured={drive.configured} driveConnected={drive.connected} onClose={() => setBackupsOpen(false)} />
+        <BackupsModal onClose={() => setBackupsOpen(false)} />
       )}
     </div>
   );
 }
 
-// Same icon-button styling as DriveBackupButton.
+// Header icon button (versions, backups).
 const headerIconButton = {
   display: "flex",
   alignItems: "center",

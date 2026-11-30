@@ -1,3 +1,4 @@
+// ARCHIVED — not wired into the app any more (ARCHITECTURE.md §7). Kept in case it's revisited.
 import { Cloud, CloudOff, RefreshCw } from "lucide-react";
 import { COLORS } from "../theme/colors.js";
 

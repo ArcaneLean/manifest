@@ -10,7 +10,7 @@ import { debtSummary } from "../../lib/ledger/debt.js";
 import { forecast } from "../../lib/ledger/plan.js";
 import { buildLedgerFile, parseLedgerFile } from "../../lib/ledger/io.js";
 import { Page, Header, Section, Stats, Badge, primaryBtnStyle, linkStyle } from "../hours/ui.jsx";
-import { Money, FigureRow, sortAccounts, smallDim, downloadJSON, LogLine } from "./ui.jsx";
+import { Money, FigureRow, sortAccounts, smallDim, downloadJSON, copyJSON, LogLine } from "./ui.jsx";
 import { AccountSheet } from "./AccountSheet.jsx";
 
 export default function NowView({ store, go, hidden, setHidden }) {
@@ -153,8 +153,27 @@ export default function NowView({ store, go, hidden, setHidden }) {
 
       <Section label="data">
         <div style={{ display: "flex", gap: "16px" }}>
-          <span onClick={() => downloadJSON(`ledger-${todayISO}.json`, buildLedgerFile(store.raw))} style={linkStyle}>
+          <span
+            onClick={() =>
+              downloadJSON(`ledger-${todayISO}.json`, buildLedgerFile(store.raw)).then(
+                (saved) => saved && setLog(`$ exported ledger-${todayISO}.json`),
+                (err) => setLog(`$ export failed · ${err.message}`)
+              )
+            }
+            style={linkStyle}
+          >
             export ledger
+          </span>
+          <span
+            onClick={() =>
+              copyJSON(buildLedgerFile(store.raw)).then(
+                () => setLog("$ copied ledger json to clipboard"),
+                (err) => setLog(`$ copy failed · ${err.message}`)
+              )
+            }
+            style={linkStyle}
+          >
+            copy
           </span>
           <span onClick={() => fileRef.current?.click()} style={linkStyle}>
             import ledger

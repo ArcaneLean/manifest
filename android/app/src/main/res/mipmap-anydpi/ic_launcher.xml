@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Pre-Android 8 fallback: same "~" on a rounded square. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="48dp"
+    android:height="48dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:fillColor="#0D0D0C"
+        android:pathData="M24,6 H84 A18,18 0 0 1 102,24 V84 A18,18 0 0 1 84,102 H24 A18,18 0 0 1 6,84 V24 A18,18 0 0 1 24,6 Z" />
+    <path
+        android:pathData="M36,58 C41,46 49,46 54,54 C59,62 67,62 72,50"
+        android:strokeColor="#FFB000"
+        android:strokeWidth="7"
+        android:strokeLineCap="round" />
+</vector>

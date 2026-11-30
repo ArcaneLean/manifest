@@ -1,3 +1,4 @@
+// ARCHIVED — not wired into the app any more (ARCHITECTURE.md §7). Kept in case it's revisited.
 // OAuth access for the Drive per-device backup — see ARCHITECTURE.md §7
 // ("Drive backup"). Structurally a copy of googleAuth.js (same GIS token
 // client pattern, same in-memory-only token), but deliberately a *separate*
