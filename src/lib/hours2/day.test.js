@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { paidMinutes, loggedMinutes, loggedByCode, officeMinutes, dayStatus, dayKind } from "./day.js";
+import { paidMinutes, loggedMinutes, loggedByCode, officeMinutes, dayStatus, dayKind, withNote, hasNotes, shouldKeepDay } from "./day.js";
 
 const seg = (start, end, codeId = "a") => ({ start, end, codeId });
 
@@ -69,5 +69,29 @@ describe("dayStatus", () => {
     expect(dayStatus({ segments: [seg("08:00", "09:00")] }, { isPast: true })).toBe("done");
     expect(dayStatus(null, { isPast: true })).toBe("empty");
     expect(dayStatus({ dayOff: "leave", segments: [] })).toBe("leave");
+  });
+});
+
+describe("notes", () => {
+  it("withNote trims, and removes the field when empty", () => {
+    expect(withNote(seg("09:00", "10:00"), "  call with infra ")).toEqual({ ...seg("09:00", "10:00"), note: "call with infra" });
+    expect(withNote({ ...seg("09:00", "10:00"), note: "old" }, "   ")).toEqual(seg("09:00", "10:00"));
+    expect(withNote({ date: "x", note: "old" }, undefined)).toEqual({ date: "x" });
+  });
+
+  it("a note-only day is kept, but still counts as empty for the Hours math", () => {
+    const day = { date: "2026-09-22", note: "release day", segments: [] };
+    expect(hasNotes(day)).toBe(true);
+    expect(shouldKeepDay(day)).toBe(true);
+    expect(dayStatus(day, { isPast: true })).toBe("empty");
+    expect(shouldKeepDay({ date: "2026-09-22", segments: [] })).toBe(false);
+  });
+
+  it("notes don't change paid or logged", () => {
+    const plain = { date: "x", officeIn: "08:00", officeOut: "16:30", segments: [seg("08:00", "12:00"), seg("12:30", "16:30")] };
+    const noted = { ...plain, note: "n", segments: plain.segments.map((s) => ({ ...s, note: "really client A" })) };
+    expect(paidMinutes(noted)).toBe(paidMinutes(plain));
+    expect(loggedByCode(noted)).toEqual(loggedByCode(plain));
+    expect(hasNotes(noted)).toBe(true);
   });
 });

@@ -1,6 +1,6 @@
 // Per-day Hours 2.0 math — see ARCHITECTURE.md §7 ("Hours 2.0"). Pure: no
 // IndexedDB/React. A day is a WorkDay:
-//   { date, officeIn?, officeOut?, officeLunch?, dayOff?, segments: [{start, end, codeId}] }
+//   { date, officeIn?, officeOut?, officeLunch?, dayOff?, note?, segments: [{start, end, codeId, taskId?, note?}] }
 // `codeId: null` is a break. Times are local "HH:MM"; `nowMin` (minutes since
 // midnight) is passed only for today, to project open segments / an open
 // office visit up to now.
@@ -99,6 +99,28 @@ export function isAtOffice(day) {
 
 export function hasAnyData(day) {
   return !!day && ((day.segments && day.segments.length > 0) || !!day.officeIn || !!day.officeOut || isLeave(day));
+}
+
+// Notes — a day note (`day.note`) and per-segment notes (`seg.note`). Free
+// text for deciding codes at booking time; the Hours math never reads them.
+// Stored trimmed; an empty note is removed, not kept as "".
+export function cleanNote(text) {
+  return typeof text === "string" ? text.trim() : "";
+}
+
+export function withNote(obj, text) {
+  const note = cleanNote(text);
+  const { note: _old, ...rest } = obj;
+  return note ? { ...rest, note } : rest;
+}
+
+export function hasNotes(day) {
+  return !!day && (!!day.note || (day.segments || []).some((s) => !!s.note));
+}
+
+// Whether a WorkDay row is worth storing: any Hours data, or just a note.
+export function shouldKeepDay(day) {
+  return hasAnyData(day) || hasNotes(day);
 }
 
 // "empty" | "leave" | "open" (today, still running) | "incomplete" (a past

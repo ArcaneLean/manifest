@@ -5,20 +5,22 @@ import { ChevronLeft, ChevronRight, Plus, X } from "lucide-react";
 import { COLORS } from "../../theme/colors.js";
 import { parseISODate } from "../../lib/dateUtils.js";
 import { dayLabel, weekStartOf, addDaysISO, isWeekend } from "../../lib/hours2/week.js";
-import { paidMinutes, loggedByCode, sumValues, hasOfficeLunch, isLeave } from "../../lib/hours2/day.js";
+import { paidMinutes, loggedByCode, sumValues, hasOfficeLunch, isLeave, withNote } from "../../lib/hours2/day.js";
 import { isConfirmed } from "../../lib/hours2/bank.js";
 import { ConfirmDialog } from "../../components/ConfirmDialog.jsx";
 import { Page, Header, Section, Stats, PickChip, BracketCheck, Dot, timeInputStyle, primaryBtnStyle, secondaryBtnStyle, linkStyle, fmt, fmtSigned, signColor } from "./ui.jsx";
 import { TodayPanel } from "./TodayPanel.jsx";
 import { codeLabel, codeColor, pickableCodes, sortCodeIds, taskTitle } from "./codes.js";
 import { clockContext } from "./model.js";
+import { NoteInput, noteInputStyle } from "./notes.jsx";
 
 function SegmentRow({ seg, store, onChange, onRemove }) {
   const { codes, projects } = store;
   const options = pickableCodes(codes, projects);
   const known = !seg.codeId || options.some((c) => c.id === seg.codeId);
   return (
-    <div style={{ display: "flex", gap: "6px", alignItems: "center", marginBottom: "8px" }}>
+    <div style={{ marginBottom: "10px" }}>
+    <div style={{ display: "flex", gap: "6px", alignItems: "center", marginBottom: "4px" }}>
       <Dot color={seg.codeId ? codeColor(seg.codeId, codes, projects) : COLORS.dim} />
       <select
         value={seg.codeId || ""}
@@ -45,11 +47,18 @@ function SegmentRow({ seg, store, onChange, onRemove }) {
         <X size={14} color={COLORS.dim} />
       </span>
     </div>
+      <input
+        value={seg.note || ""}
+        onChange={(e) => onChange({ ...seg, note: e.target.value })}
+        placeholder="note (optional)"
+        style={{ ...noteInputStyle, marginLeft: "14px", width: "calc(100% - 34px)" }}
+      />
+    </div>
   );
 }
 
 export default function DayView({ date, store, now, go, replace }) {
-  const { worklog, codes, projects, settings, updateDay, clearDay, bookings, workTasks } = store;
+  const { worklog, codes, projects, settings, updateDay, clearDay, bookings, workTasks, setDayNote, setSegmentNote } = store;
   const ctx = clockContext(now);
   const isToday = date === ctx.todayISO;
   const day = worklog[date] || { date, segments: [] };
@@ -82,7 +91,10 @@ export default function DayView({ date, store, now, go, replace }) {
       return [...base, { start, end: null, codeId: last?.codeId ?? pickableCodes(codes, projects)[0]?.id ?? null }];
     });
   const saveEdit = () => {
-    const cleaned = draft.filter((s) => s.start).sort((a, b) => (a.start < b.start ? -1 : a.start > b.start ? 1 : 0));
+    const cleaned = draft
+      .filter((s) => s.start)
+      .map((s) => withNote(s, s.note))
+      .sort((a, b) => (a.start < b.start ? -1 : a.start > b.start ? 1 : 0));
     updateDay(date, (d) => ({ ...d, segments: cleaned }));
     setDraft(null);
   };
@@ -113,7 +125,11 @@ export default function DayView({ date, store, now, go, replace }) {
         </div>
       )}
 
-      {isToday && !isLeave(day) && <TodayPanel date={date} day={worklog[date]} now={now} store={store} />}
+      {isToday && !isLeave(day) && <TodayPanel date={date} day={worklog[date]} now={now} store={store} showDayNote={false} />}
+
+      <Section label="day note">
+        <NoteInput value={day.note} onSave={(t) => setDayNote(date, t)} placeholder="+ add a note for the day" />
+      </Section>
 
       <Section label="stats">
         <Stats
@@ -199,15 +215,18 @@ export default function DayView({ date, store, now, go, replace }) {
           </div>
         ) : (
           segments.map((seg, i) => (
-            <div key={i} style={{ display: "flex", alignItems: "center", gap: "10px", padding: "5px 0", fontSize: "12.5px" }}>
-              <Dot color={seg.codeId ? codeColor(seg.codeId, codes, projects) : COLORS.dim} />
-              <span style={{ color: COLORS.dim, width: "96px" }}>
-                {seg.start}–{seg.end || "…"}
-              </span>
-              <span style={{ flex: 1, minWidth: 0, color: seg.codeId ? COLORS.text : COLORS.dim }}>
-                {seg.codeId ? codeLabel(seg.codeId, codes, projects) : "break"}
-                {seg.codeId && taskTitle(seg.taskId, workTasks) && <span style={{ color: COLORS.dim }}> · {taskTitle(seg.taskId, workTasks)}</span>}
-              </span>
+            <div key={i} style={{ padding: "5px 0" }}>
+              <div style={{ display: "flex", alignItems: "center", gap: "10px", fontSize: "12.5px" }}>
+                <Dot color={seg.codeId ? codeColor(seg.codeId, codes, projects) : COLORS.dim} />
+                <span style={{ color: COLORS.dim, width: "96px" }}>
+                  {seg.start}–{seg.end || "…"}
+                </span>
+                <span style={{ flex: 1, minWidth: 0, color: seg.codeId ? COLORS.text : COLORS.dim }}>
+                  {seg.codeId ? codeLabel(seg.codeId, codes, projects) : "break"}
+                  {seg.codeId && taskTitle(seg.taskId, workTasks) && <span style={{ color: COLORS.dim }}> · {taskTitle(seg.taskId, workTasks)}</span>}
+                </span>
+              </div>
+              <NoteInput value={seg.note} onSave={(t) => setSegmentNote(date, i, t)} style={{ marginLeft: "18px", marginTop: "2px" }} />
             </div>
           ))
         )}
@@ -224,7 +243,7 @@ export default function DayView({ date, store, now, go, replace }) {
       {confirmClear && (
         <ConfirmDialog
           title="clear this day?"
-          message={`Removes the office visit, leave flag and every logged segment on ${full}.`}
+          message={`Removes the office visit, leave flag, notes and every logged segment on ${full}.`}
           confirmLabel="clear"
           onCancel={() => setConfirmClear(false)}
           onConfirm={() => {

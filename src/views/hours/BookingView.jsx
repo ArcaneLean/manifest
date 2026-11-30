@@ -12,6 +12,8 @@ import { ConfirmDialog } from "../../components/ConfirmDialog.jsx";
 import { Page, Header, Section, Dot, Badge, timeInputStyle, primaryBtnStyle, secondaryBtnStyle, linkStyle, disabledStyle, fmt, fmtSigned, signColor } from "./ui.jsx";
 import { weekInfo, bankBefore, clockContext } from "./model.js";
 import { codeLabel, codeColor, pickableCodes, sortCodeIds } from "./codes.js";
+import { hasNotes } from "../../lib/hours2/day.js";
+import { DayLog } from "./notes.jsx";
 
 function hm(min) {
   if (!min) return "·";
@@ -76,7 +78,7 @@ function ModeCard({ title, selected, result, onUse, store, children }) {
 }
 
 export default function BookingView({ weekStart, store, now, back }) {
-  const { codes, projects, settings, saveBooking, removeBooking, updateSettings } = store;
+  const { codes, projects, settings, saveBooking, removeBooking, updateSettings, worklog } = store;
   const ctx = clockContext(now);
   const info = weekInfo(weekStart, store, ctx);
   const { summary, booking, confirmed } = info;
@@ -97,6 +99,7 @@ export default function BookingView({ weekStart, store, now, back }) {
   const [lines, setLines] = useState(() => (booking ? booking.lines : results[initialKind].lines || []));
   const [extraRows, setExtraRows] = useState([]);
   const [selected, setSelected] = useState(null); // { date, codeId }
+  const [logDate, setLogDate] = useState(null); // day whose log (+ notes) shows under the grid
   const [confirmUnbook, setConfirmUnbook] = useState(false);
 
   const use = (k) => {
@@ -186,14 +189,19 @@ export default function BookingView({ weekStart, store, now, back }) {
         </ModeCard>
       </Section>
 
-      <Section label="booking (tap a cell, then ± 30m)">
+      <Section label="booking (tap a cell, then ± 30m · tap a day for its log)">
         <table style={{ width: "100%", borderCollapse: "separate", borderSpacing: "2px", tableLayout: "fixed" }}>
           <thead>
             <tr style={{ fontSize: "10.5px", color: COLORS.dim }}>
               <th style={{ textAlign: "left", fontWeight: 400, width: "32%" }}>code</th>
               {bookableDays.map((d) => (
-                <th key={d.date} style={{ fontWeight: 400, color: d.bookable ? COLORS.dim : COLORS.sage }}>
+                <th
+                  key={d.date}
+                  onClick={() => setLogDate((cur) => (cur === d.date ? null : d.date))}
+                  style={{ fontWeight: 400, cursor: "pointer", color: logDate === d.date ? COLORS.amber : d.bookable ? COLORS.dim : COLORS.sage }}
+                >
                   {dayLabel(d.date).split(" ")[0]}
+                  {hasNotes(worklog[d.date]) && <span style={{ color: COLORS.amber }} aria-label="has notes"> •</span>}
                 </th>
               ))}
               <th style={{ fontWeight: 400, textAlign: "right" }}>total</th>
@@ -208,7 +216,11 @@ export default function BookingView({ weekStart, store, now, back }) {
                 {bookableDays.map((d) => {
                   const active = selected && selected.date === d.date && selected.codeId === id;
                   return (
-                    <td key={d.date} onClick={() => d.bookable && setSelected({ date: d.date, codeId: id })} style={cellStyle(active, d.bookable)}>
+                    <td key={d.date} onClick={() => {
+                        if (!d.bookable) return;
+                        setSelected({ date: d.date, codeId: id });
+                        setLogDate(d.date);
+                      }} style={cellStyle(active, d.bookable)}>
                       {d.bookable ? hm(cellMin(d.date, id)) : "—"}
                     </td>
                   );
@@ -255,6 +267,8 @@ export default function BookingView({ weekStart, store, now, back }) {
             <span style={{ fontSize: "11px", color: COLORS.dim }}>tap a cell to adjust it</span>
           )}
         </div>
+
+        {logDate && <DayLog date={logDate} day={worklog[logDate]} store={store} />}
 
         {addableCodes.length > 0 && (
           <select
