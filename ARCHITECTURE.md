@@ -1320,6 +1320,11 @@ These came up in the process and were deliberately deferred — listed here so t
     `window.__manifestNativeSaveResult(id, ok, message)` (empty message + not ok = cancelled).
     It refuses if the current page isn't on the allowed site. File inputs get
     `ACTION_OPEN_DOCUMENT` through `onShowFileChooser`.
+  - **System bars**: targeting SDK 35 makes Android 15+ draw the app edge to edge, under the
+    status and navigation bars. From Android 11 the activity opts into that on every version
+    and pads the WebView by the system-bar, cutout and keyboard insets, so the page never sits
+    under the bars. The padding shows the background colour. The page itself needs no
+    `safe-area-inset` handling.
   - **Data is per app**: the wrapper's IndexedDB is its own, separate from any browser or other
     wrapper — moving in means export (or copy) there, then restore (or paste) here.
   - **Build**: `.github/workflows/android.yml` builds on changes under `android/` and, on main
