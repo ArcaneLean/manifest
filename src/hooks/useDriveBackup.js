@@ -1,3 +1,4 @@
+// ARCHIVED — not wired into the app any more (ARCHITECTURE.md §7). Kept in case it's revisited.
 import { useEffect, useState, useCallback } from "react";
 import { usePersistentState } from "./usePersistentState.js";
 import { getValidDriveToken, revokeDriveAccess, isDriveAuthConfigured } from "../lib/driveAuth.js";

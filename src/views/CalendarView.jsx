@@ -1,5 +1,5 @@
 import { useRef, useState, useEffect } from "react";
-import { Plus, X, ChevronLeft, ChevronRight, Hourglass, Flag, CalendarClock, Repeat, Cloud, Settings2 } from "lucide-react";
+import { Plus, X, ChevronLeft, ChevronRight, Hourglass, Flag, CalendarClock, Repeat, Cloud } from "lucide-react";
 import { COLORS } from "../theme/colors.js";
 import { QUADRANTS, quadrantFor } from "../lib/quadrant.js";
 import { useClock } from "../hooks/useClock.js";
@@ -8,13 +8,9 @@ import { useTasks } from "../hooks/useTasks.js";
 import { useTemplates } from "../hooks/useTemplates.js";
 import { useShowCompleted } from "../hooks/useShowCompleted.js";
 import { usePersistentState } from "../hooks/usePersistentState.js";
-import { useGoogleCalendar } from "../hooks/useGoogleCalendar.js";
-import { useCalendarSettings } from "../hooks/useCalendarSettings.js";
 import { Toggle } from "../components/Toggle.jsx";
 import { Segmented } from "../components/Segmented.jsx";
 import { CompletedToggle } from "../components/CompletedToggle.jsx";
-import { GoogleCalendarButton } from "../components/GoogleCalendarButton.jsx";
-import { ManageCalendarsModal } from "../components/ManageCalendarsModal.jsx";
 import { TaskEditModal } from "../components/TaskEditModal.jsx";
 import { TemplateEditModal } from "../components/TemplateEditModal.jsx";
 import { NAV_HEIGHT } from "../components/NavBar.jsx";
@@ -47,6 +43,9 @@ function datesForGCalEvent(event) {
 
 // Returns Map<iso, GCalEvent[]> for whichever events fall in range — mirrors
 // virtualOccurrencesInRange below, recomputed fresh per render.
+// Stand-in for useCalendarSettings().colorFor while the sync is archived.
+const archivedGcalColor = () => COLORS.dim;
+
 function gcalEventsByDate(events) {
   const byDate = new Map();
   for (const event of events) {
@@ -311,9 +310,6 @@ export default function CalendarView() {
   const { tags, loading: tagsLoading } = useTags();
   const { tasks, loading: tasksLoading, toggleTask, addTask, removeTask, updateTask } = useTasks();
   const { templates, loading: templatesLoading, updateTemplate } = useTemplates();
-  const gcal = useGoogleCalendar();
-  const calendarSettings = useCalendarSettings();
-  const [managingCalendars, setManagingCalendars] = useState(false);
   const [mode, setMode] = usePersistentState("manifest.calendar.mode", "week");
   const today = startOfToday();
   const [anchor, setAnchor] = useState(today);
@@ -351,13 +347,6 @@ export default function CalendarView() {
     observer.observe(el);
     return () => observer.disconnect();
   }, [mode, horizonDays]);
-
-  // A sync can discover calendars this account hadn't seen before (new
-  // calendarSettings rows, created by googleCalendarSync.js) — reload so
-  // they show up here without needing a full page refresh.
-  useEffect(() => {
-    calendarSettings.reload();
-  }, [gcal.events]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const visibleTasks = showCompleted ? tasks : tasks.filter((t) => !t.done);
 
@@ -446,8 +435,10 @@ export default function CalendarView() {
   // `tasks` list (not the completed-filtered `visibleTasks`) since finding
   // each template's anchor task needs the real done/not-done state.
   const virtualByDate = virtualOccurrencesInRange(templates, tasks, rangeStart, rangeEnd);
-  const visibleGcalEvents = gcal.events.filter((e) => !calendarSettings.isHidden(e.calendarId));
-  const gcalByDate = gcalEventsByDate(visibleGcalEvents);
+  // Google Calendar sync is archived (ARCHITECTURE.md §7) — no events are
+  // read any more, so this stays empty. The event rendering below is kept
+  // so the feature can be re-wired by feeding real events back in here.
+  const gcalByDate = gcalEventsByDate([]);
   const chronoDays = mode === "list" ? buildChronologicalDays(today, horizonDays, visibleTasks, virtualByDate, gcalByDate) : [];
 
   return (
@@ -474,35 +465,6 @@ export default function CalendarView() {
               ~/calendar
             </div>
             <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-              <GoogleCalendarButton
-                configured={gcal.configured}
-                connected={gcal.connected}
-                visible={gcal.visible}
-                status={gcal.status}
-                error={gcal.error}
-                onConnect={gcal.connect}
-                onToggleVisible={gcal.toggleVisible}
-                onDisconnect={gcal.disconnect}
-              />
-              {gcal.connected && (
-                <button
-                  onClick={() => setManagingCalendars(true)}
-                  title="manage calendars — colors, show/hide"
-                  style={{
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "center",
-                    width: "26px",
-                    height: "26px",
-                    background: "none",
-                    border: `1px solid ${COLORS.border}`,
-                    borderRadius: "6px",
-                    cursor: "pointer",
-                  }}
-                >
-                  <Settings2 size={13} color={COLORS.dim} />
-                </button>
-              )}
               <CompletedToggle value={showCompleted} onChange={setShowCompleted} />
               <Segmented value={mode} onChange={setMode} options={MODE_OPTIONS} />
             </div>
@@ -546,7 +508,7 @@ export default function CalendarView() {
               upcoming · scrolling forward from today
             </div>
             {chronoDays.map((d) => (
-              <DaySection key={toISO(d.date)} date={d.date} occurrences={d.occurrences} virtualTemplates={d.virtualTemplates} gcalEvents={d.gcalEvents} gcalColorFor={calendarSettings.colorFor} onToggle={toggleTask} onEdit={setEditingId} onRemove={removeTask} onEditTemplate={setEditingTemplateId} isToday={toISO(d.date) === toISO(today)} />
+              <DaySection key={toISO(d.date)} date={d.date} occurrences={d.occurrences} virtualTemplates={d.virtualTemplates} gcalEvents={d.gcalEvents} gcalColorFor={archivedGcalColor} onToggle={toggleTask} onEdit={setEditingId} onRemove={removeTask} onEditTemplate={setEditingTemplateId} isToday={toISO(d.date) === toISO(today)} />
             ))}
             <div ref={sentinelRef} style={{ padding: "24px 20px", textAlign: "center" }}>
               {horizonDays >= 730 ? (
@@ -561,7 +523,7 @@ export default function CalendarView() {
         {/* Week mode */}
         {mode === "week" &&
           weekDays.map((d) => (
-            <DaySection key={toISO(d)} date={d} occurrences={occurrencesForDay(d)} virtualTemplates={virtualByDate.get(toISO(d)) || []} gcalEvents={gcalByDate.get(toISO(d)) || []} gcalColorFor={calendarSettings.colorFor} onToggle={toggleTask} onEdit={setEditingId} onRemove={removeTask} onEditTemplate={setEditingTemplateId} isToday={toISO(d) === toISO(today)} />
+            <DaySection key={toISO(d)} date={d} occurrences={occurrencesForDay(d)} virtualTemplates={virtualByDate.get(toISO(d)) || []} gcalEvents={gcalByDate.get(toISO(d)) || []} gcalColorFor={archivedGcalColor} onToggle={toggleTask} onEdit={setEditingId} onRemove={removeTask} onEditTemplate={setEditingTemplateId} isToday={toISO(d) === toISO(today)} />
           ))}
 
         {/* Month mode */}
@@ -615,7 +577,7 @@ export default function CalendarView() {
                           return <span key={template.id} style={{ width: "4px", height: "4px", borderRadius: "50%", border: `1px solid ${q.color}` }} />;
                         })}
                         {dayGcal.slice(0, Math.max(0, 3 - dayOccurrences.length - dayVirtual.length)).map((event) => (
-                          <span key={event.key} style={{ width: "4px", height: "4px", borderRadius: "50%", background: calendarSettings.colorFor(event.calendarId) }} />
+                          <span key={event.key} style={{ width: "4px", height: "4px", borderRadius: "50%", background: archivedGcalColor(event.calendarId) }} />
                         ))}
                       </div>
                     </div>
@@ -625,7 +587,7 @@ export default function CalendarView() {
             </div>
 
             <div style={{ marginTop: "16px" }}>
-              <DaySection date={selectedDate} occurrences={occurrencesForDay(selectedDate)} virtualTemplates={virtualByDate.get(toISO(selectedDate)) || []} gcalEvents={gcalByDate.get(toISO(selectedDate)) || []} gcalColorFor={calendarSettings.colorFor} onToggle={toggleTask} onEdit={setEditingId} onRemove={removeTask} onEditTemplate={setEditingTemplateId} isToday={toISO(selectedDate) === toISO(today)} />
+              <DaySection date={selectedDate} occurrences={occurrencesForDay(selectedDate)} virtualTemplates={virtualByDate.get(toISO(selectedDate)) || []} gcalEvents={gcalByDate.get(toISO(selectedDate)) || []} gcalColorFor={archivedGcalColor} onToggle={toggleTask} onEdit={setEditingId} onRemove={removeTask} onEditTemplate={setEditingTemplateId} isToday={toISO(selectedDate) === toISO(today)} />
             </div>
           </>
         )}
@@ -796,14 +758,6 @@ export default function CalendarView() {
         />
       )}
 
-      {managingCalendars && (
-        <ManageCalendarsModal
-          settings={calendarSettings.settings}
-          onSetColor={calendarSettings.setColor}
-          onSetHidden={calendarSettings.setHidden}
-          onClose={() => setManagingCalendars(false)}
-        />
-      )}
     </div>
   );
 }

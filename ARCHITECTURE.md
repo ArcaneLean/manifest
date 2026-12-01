@@ -28,10 +28,11 @@ Purpose: single source of truth to hand to Claude Code when scaffolding the real
 | UI | React, installable PWA | single codebase, works on Android + any desktop browser |
 | Local storage | IndexedDB | source of truth, offline-first, survives reload |
 | Hosting | GitHub Pages, auto-deployed from `main` by GitHub Actions, plus a preview of every open PR at `preview/pr-<n>/` (§7, "PR previews") | the move to a Cloudflare Worker (§6.2) is shelved — not doing it now |
+| Android app | A tiny WebView wrapper (`android/`) that loads the live Pages site and can't go anywhere else (§7, "Android wrapper") | an installed PWA needs a browser on the phone, and the point is not to have one. Loading the live site keeps updates going through Pages |
 | Work backend *(shelved — not now)* | ~~Cloudflare Worker (`/api/*` REST for the PWA, `/mcp` for Claude) + D1~~ | kept as a parked plan in §6.2; not being built now |
-| Updates | Service worker | detects new deployed assets, prompts refresh — no separate release/versioning step needed |
+| Updates | Service worker, checked on load, on returning to the foreground and hourly | detects new deployed assets, prompts refresh — no separate release/versioning step needed. The foreground/hourly check (`UpdatePrompt.jsx`) is because an installed app on Android can stay alive for days without a navigation |
 | Tests / CI | Vitest (+ `fake-indexeddb` for DB migration tests); `ci.yml` runs `npm test` + build on every PR, `deploy.yml` runs `npm test` before deploying | a failing test blocks the deploy — added with Hours 2.0, whose bank math and data migration are the riskiest code in the app |
-| Sync/backup (personal) | Per-device JSON snapshot pushed to Google Drive's hidden `appDataFolder`, with manual whole-dataset restore | no backend/proxy needed (unlike a GitHub PAT, a Drive OAuth token is safe client-side); reuses the OAuth plumbing already built for Google Calendar |
+| Sync/backup (personal) | Manual whole-dataset JSON export / restore — as a file or via the clipboard (§7, "Drive backup" → "Restore + export") | ~~per-device snapshot pushed to Google Drive~~ — archived along with Google Calendar sync: unused, and Google sign-in doesn't work in the Android wrapper's WebView anyway |
 | Conflict handling | N/A — deliberately not sync | personal data: each device only ever writes its own file, restore is a manual replace, never a merge. (The shelved Cloudflare plan would have kept work data as one server-side copy — §6.2) |
 
 ## 3. Visual language ("Terminal Log" theme)
@@ -453,7 +454,12 @@ These came up in the process and were deliberately deferred — listed here so t
   API (Android `CalendarContract`, iOS EventKit). Would require moving off pure PWA (e.g.
   Capacitor + a calendar plugin), which conflicts with §1's PWA-only stance. If revisited without
   going native, `.ics` import/export is the lightweight fallback — not started.
-- **Google Calendar integration (implemented)**: read-only sync of every calendar on the
+- **Google Calendar integration (archived)**: unwired — `CalendarView.jsx` no longer calls
+  `useGoogleCalendar` or shows the connect/manage buttons, and the GIS script tag is gone from
+  `index.html`. Unused in practice, and Google blocks its sign-in inside embedded WebViews such
+  as the Android wrapper. Code, hooks and the `gcalEvents`/`gcalMeta`/`calendarSettings` stores
+  are left in place (event rendering is fed an empty list) in case it's revisited — re-wiring
+  also means restoring the GIS `<script>` in `index.html`. Original design notes: read-only sync of every calendar on the
   signed-in user's account (not just their primary calendar — enumerated via
   `users/me/calendarList`) into the Calendar view, entirely client-side (no backend, per §1) — auth
   via
@@ -767,7 +773,10 @@ These came up in the process and were deliberately deferred — listed here so t
   + app name) so there's always a way back to the launcher independent of that app's own nav.
   Top-level active app persists via `usePersistentState` (`manifest.nav.app`); task manager's
   active tab persists separately (`manifest.taskmanager.active`).
-- **Drive backup (implemented)**: per-device backup of the entire local dataset to Google
+- **Drive backup (archived)**: unwired from the launcher header and `BackupsModal.jsx`, for the
+  same reasons as Google Calendar above; `driveAuth.js`, `driveBackup.js`, `useDriveBackup.js`
+  and `DriveBackupButton.jsx` are left in place. File export/restore ("Restore + export" below)
+  is now the only backup path. Original design notes: per-device backup of the entire local dataset to Google
   Drive, entirely client-side (no backend, per §1) — resolves §6's sync design. Auth is a
   second, independent OAuth token client (`src/lib/driveAuth.js`, same GIS pattern as
   `googleAuth.js`) scoped to `drive.appdata` rather than `calendar.readonly` — deliberately
@@ -804,7 +813,13 @@ These came up in the process and were deliberately deferred — listed here so t
     file path doesn't need Google). Built primarily for the Cloudflare hosting move (§6.2, since
     shelved), where the new origin would start with empty IndexedDB and a fresh `deviceId`; still
     useful on its own for moving data between devices/browsers.
-    - Sources: every device's Drive file (`listBackupFiles` in `driveBackup.js`, newest first,
+    - **Now (after the Drive archive)**: export to file, restore from file, copy to clipboard,
+      paste to restore. Saving goes through `src/lib/saveFile.js`: the Android wrapper's native
+      save picker when present, else a blob download. Copy/paste exists because other WebView
+      wrappers (e.g. Native Alpha) can do neither downloads nor file picking, but the clipboard
+      works everywhere. Ledger's own export (`downloadJSON` in `views/ledger/ui.jsx`) uses the
+      same helper and has a "copy" link too.
+    - Sources (originally): every device's Drive file (`listBackupFiles` in `driveBackup.js`, newest first,
       "this device" vs. `device <id prefix>`; the consent popup is shown if Drive isn't connected
       yet), or a local JSON file. Export writes the same snapshot to a downloaded file
       (`backupFile.js`), so moving data never depends on Google being configured.
@@ -1287,6 +1302,29 @@ These came up in the process and were deliberately deferred — listed here so t
     worker (so its update prompt works) and its own manifest name (`Manifest (pr-<n>)`).
   - **UI**: `PreviewBand` (amber strip, "PREVIEW #n · branch · own data") on every preview
     screen; `VersionsModal` from the launcher header.
+
+- **Android wrapper (implemented)**: `android/` is a single-activity app (plain Java, no
+  AndroidX, ~15 KB APK — sized for Android Go) holding one full-screen WebView. See
+  `android/README.md` for install and signing.
+  - **Why not just the installed PWA**: that needs a browser on the phone, and the point is not
+    to have one. A Trusted Web Activity needs Chrome too. Generic wrappers (Native Alpha) work
+    but double as a browser and can't save exports.
+  - **Live site, not bundled**: it loads `https://arcanelean.github.io/manifest/` (overridable
+    with `-PmanifestUrl`), so updates still flow through Pages and the PWA's own service worker
+    (offline cache + update prompt). A new APK is only needed when the wrapper itself changes.
+  - **Locked navigation**: only `https` URLs under the start URL load (main and PR previews).
+    Other web links are copied to the clipboard with a toast instead of opened; `mailto:`/`tel:`
+    go to their apps; anything else is dropped.
+  - **Native bridge**: `window.ManifestNative.saveFile(id, filename, mime, text)` opens Android's
+    "save to…" picker (`ACTION_CREATE_DOCUMENT`) and answers through
+    `window.__manifestNativeSaveResult(id, ok, message)` (empty message + not ok = cancelled).
+    It refuses if the current page isn't on the allowed site. File inputs get
+    `ACTION_OPEN_DOCUMENT` through `onShowFileChooser`.
+  - **Data is per app**: the wrapper's IndexedDB is its own, separate from any browser or other
+    wrapper — moving in means export (or copy) there, then restore (or paste) here.
+  - **Build**: `.github/workflows/android.yml` builds on changes under `android/` and, on main
+    with the signing secrets set, publishes `manifest-1.<run>.apk` as a GitHub release.
+    `versionCode` is the run number, so each release installs over the last.
 
 ## 8. Suggested build order for Claude Code
 

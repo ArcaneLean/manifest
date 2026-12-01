@@ -1,6 +1,7 @@
 // Building blocks for the Ledger views — see ARCHITECTURE.md §7 ("Ledger").
 // Page/Header/Section etc. come from Hours' UI kit and Sheet/Field from
 // Work's, so Ledger looks like the rest of the app (§3).
+import { saveTextFile, copyText } from "../../lib/saveFile.js";
 import { createContext, useContext, useEffect, useState } from "react";
 import { CircleCheck, CircleDashed } from "lucide-react";
 import { COLORS } from "../../theme/colors.js";
@@ -110,14 +111,14 @@ export function FigureRow({ label, sub, right, onClick, muted, style }) {
   );
 }
 
+// Pretty-printed JSON export — goes through saveFile.js so it also works
+// in the Android wrapper. Resolves false if the save picker was cancelled.
 export function downloadJSON(filename, data) {
-  const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = filename;
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  return saveTextFile(filename, JSON.stringify(data, null, 2));
+}
+
+export function copyJSON(data) {
+  return copyText(JSON.stringify(data, null, 2));
 }
 
 // Toggle beside an amount: checked (looked up) or unchecked (assumed — an
