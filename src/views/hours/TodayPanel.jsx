@@ -8,10 +8,13 @@ import { openSegment, paidMinutes, loggedMinutes, isAtOffice } from "../../lib/h
 import { dayLabel } from "../../lib/hours2/week.js";
 import { Section, PickChip, primaryBtnStyle, secondaryBtnStyle, timeInputStyle, linkStyle, disabledStyle, fmt } from "./ui.jsx";
 import { codeLabel, codeColor, pickableCodes, taskTitle } from "./codes.js";
+import { NoteInput, noteInputStyle } from "./notes.jsx";
 
 // Time input + (optionally) an explicit code-or-break picker. No default
 // selection, so a quick clock-in can never silently land on the wrong code.
-export function TimeAction({ label, time, setTime, pick, setPick, codes, projects, allowBreak, onConfirm, onCancel }) {
+// `setNote` (switch / clock out) adds a one-line note for the segment that's
+// ending, prefilled with its running note.
+export function TimeAction({ label, time, setTime, pick, setPick, codes, projects, allowBreak, note, setNote, onConfirm, onCancel }) {
   const needsPick = setPick !== undefined;
   const disabled = !time || (needsPick && pick === undefined);
   return (
@@ -25,6 +28,15 @@ export function TimeAction({ label, time, setTime, pick, setPick, codes, project
           ))}
         </div>
       )}
+      {setNote && (
+        <input
+          value={note}
+          onChange={(e) => setNote(e.target.value)}
+          onKeyDown={(e) => e.key === "Enter" && !disabled && onConfirm()}
+          placeholder="note on the segment ending (optional)"
+          style={noteInputStyle}
+        />
+      )}
       <div style={{ display: "flex", gap: "8px" }}>
         <button onClick={onConfirm} disabled={disabled} style={disabledStyle(primaryBtnStyle, disabled)}>
           {label}
@@ -37,16 +49,19 @@ export function TimeAction({ label, time, setTime, pick, setPick, codes, project
   );
 }
 
-export function TodayPanel({ date, day, now, store, onOpenDay }) {
-  const { codes, projects, settings, clockIn, switchSegment, clockOut, arrive, leave } = store;
+// `showDayNote` is off on the day view, which has its own day-note section.
+export function TodayPanel({ date, day, now, store, onOpenDay, showDayNote = true }) {
+  const { codes, projects, settings, clockIn, switchSegment, clockOut, arrive, leave, setDayNote, setSegmentNote } = store;
   const [action, setAction] = useState(null);
   const [time, setTime] = useState("");
   const [pick, setPick] = useState(undefined);
+  const [note, setNote] = useState("");
   const nowMin = now.getHours() * 60 + now.getMinutes();
 
   const begin = (a) => {
     setTime(nowHHMM(now));
     setPick(undefined);
+    setNote(openSegment(day)?.note || "");
     setAction(a);
   };
   const cancel = () => setAction(null);
@@ -55,8 +70,8 @@ export function TodayPanel({ date, day, now, store, onOpenDay }) {
     if (action === "arrive") arrive(date, time);
     if (action === "leave") leave(date, time);
     if (action === "in" && pick !== undefined) clockIn(date, time, pick);
-    if (action === "switch" && pick !== undefined) switchSegment(date, time, pick);
-    if (action === "out") clockOut(date, time);
+    if (action === "switch" && pick !== undefined) switchSegment(date, time, pick, undefined, note);
+    if (action === "out") clockOut(date, time, note);
     setAction(null);
   };
 
@@ -98,6 +113,8 @@ export function TodayPanel({ date, day, now, store, onOpenDay }) {
         pick={pick}
         setPick={action === "out" ? undefined : setPick}
         allowBreak={action === "switch"}
+        note={note}
+        setNote={action === "in" ? undefined : setNote}
       />
     );
   else if (open) {
@@ -115,6 +132,7 @@ export function TodayPanel({ date, day, now, store, onOpenDay }) {
           )}{" "}
           since {open.start} · {fmt(elapsed)}
         </div>
+        <NoteInput value={open.note} onSave={(t) => setSegmentNote(date, day.segments.length - 1, t)} style={{ marginBottom: "10px" }} />
         <div style={{ display: "flex", gap: "8px" }}>
           <button onClick={() => begin("switch")} style={primaryBtnStyle}>
             switch →
@@ -155,6 +173,12 @@ export function TodayPanel({ date, day, now, store, onOpenDay }) {
         paid so far <span style={{ color: COLORS.amber, fontWeight: 600 }}>{fmt(paid)}</span> · logged{" "}
         <span style={{ color: COLORS.text, fontWeight: 600 }}>{fmt(logged)}</span>
       </div>
+      {showDayNote && (
+        <div style={{ ...lineStyle, marginTop: "10px", marginBottom: 0 }}>
+          <span style={{ ...labelStyle, paddingTop: 0 }}>day</span>
+          <NoteInput value={day?.note} onSave={(t) => setDayNote(date, t)} placeholder="+ day note" style={{ flex: 1 }} />
+        </div>
+      )}
     </Section>
   );
 }

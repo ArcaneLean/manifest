@@ -108,6 +108,7 @@ interface WorkDay {               // `worklog` store, keyed by date — Hours 2.
   officeOut?: string | null;      // "HH:MM" office departure
   officeLunch?: boolean;          // deduct the 30m office lunch (default on when officeIn set)
   dayOff?: "leave" | null;
+  note?: string;                  // free-text day note (§7 "Hours notes"); never read by the math
   segments: WorkSegment[];        // sequential, non-overlapping
 }
 
@@ -116,6 +117,7 @@ interface WorkSegment {
   end: string | null;             // null while this segment is open (in progress)
   codeId: string | null;          // BookingCode id; null = break
   taskId?: string;                // WorkTask id, set when started from Work tasks (§7)
+  note?: string;                  // free-text segment note (§7 "Hours notes"); never read by the math
 }
 
 interface Project {
@@ -1034,6 +1036,28 @@ These came up in the process and were deliberately deferred — listed here so t
   - **Still open**:
     1. Leave: whether it also has to be booked. The design works either way (see above), so
        it stays open until that's known.
+- **Hours notes (implemented)**: quick free-text notes while logging, so context no longer
+  needs a Work task or a dedicated project. They exist mainly for **booking**: which code
+  the hours are actually booked on is often decided after the fact, and the notes are what
+  that decision is made from.
+  - **Data**: optional `note` on `WorkDay` and on `WorkSegment`. Stored trimmed; an empty
+    note removes the field (`withNote` in `lib/hours2/day.js`). The Hours math (paid,
+    logged, earned, bank, staleness) never reads notes, so editing a note on a booked week
+    doesn't flag it. No DB migration — optional fields on existing rows. A day holding only
+    a note is still stored (`shouldKeepDay`), but counts as "empty" for day status.
+  - **Writing** (`useHours`: `setDayNote`, `setSegmentNote`, plus a closing note on
+    `clockOut` / `switchSegment`): a tap-to-edit note under the running segment in the
+    today panel; a one-line note field on **switch** and **clock out**, prefilled with the
+    running note, for the segment that's ending (clock in has none — the new segment starts
+    empty, notes never carry over); a day note at the bottom of the today panel; and in the
+    day view a "day note" section, tap-to-edit notes under each segment, and a note field per
+    segment in edit mode. Starting/stopping from Work tasks doesn't prompt.
+  - **Reading**: in booking, tapping a cell or a day header shows that day's whole log under
+    the grid (day note, every segment with code, task and note — all codes, since the point
+    is spotting time logged on one code that belongs on another); day headers with notes get
+    a dot. The week view lists the week's notes above "book week". Components in
+    `src/views/hours/notes.jsx`.
+
 - **Work tasks (implemented)**: a separate launcher app for work, with different needs from
   the personal Task manager. Local-first (IndexedDB + Drive snapshot) — the online plan in §6.2
   is still shelved.

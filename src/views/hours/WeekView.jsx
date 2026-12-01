@@ -10,6 +10,8 @@ import { Page, Header, Section, Row, Stats, Dot, primaryBtnStyle, secondaryBtnSt
 import { WeekBadge } from "./WeeksView.jsx";
 import { weekInfo, bankBefore, sumValues, clockContext } from "./model.js";
 import { codeLabel, codeColor, sortCodeIds } from "./codes.js";
+import { hasNotes } from "../../lib/hours2/day.js";
+import { WeekNotes } from "./notes.jsx";
 
 const KIND_LABEL = { office: "office", home: "home", "office+home": "office+home", leave: "leave" };
 
@@ -127,6 +129,12 @@ export default function WeekView({ weekStart, store, now, go, replace }) {
           </Row>
         ))}
       </div>
+
+      {s.days.some((d) => hasNotes(d.day)) && (
+        <Section label="notes">
+          <WeekNotes days={s.days} store={store} onOpenDay={(date) => go({ view: "day", date })} />
+        </Section>
+      )}
 
       <div style={{ padding: "18px 20px" }}>
         <button onClick={() => go({ view: "booking", weekStart })} style={confirmed ? secondaryBtnStyle : primaryBtnStyle}>
