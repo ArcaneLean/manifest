@@ -15,14 +15,13 @@ import { NoteInput, noteInputStyle } from "./notes.jsx";
 // land on the wrong code — but typing or reusing a note is enough on its own:
 // that logs the time on "no code yet", to put on a code later (ARCHITECTURE.md
 // §7 "Hours notes").
-// `setNote` (switch / clock out) is a one-line note for the segment that's
-// ending, prefilled with its running note. `setNextNote` (clock in / switch)
-// is the new segment's note, with recently used notes to reuse in one tap.
-export function TimeAction({ label, time, setTime, pick, setPick, codes, projects, allowBreak, note, setNote, nextNote, setNextNote, recent = [], onConfirm, onCancel }) {
+// `setNextNote` (clock in / switch) is the new segment's note, with recently
+// used notes to reuse in one tap. The running segment's own note is edited
+// in place in the panel, so ending a segment doesn't ask for one.
+export function TimeAction({ label, time, setTime, pick, setPick, codes, projects, allowBreak, nextNote, setNextNote, recent = [], onConfirm, onCancel }) {
   const needsPick = setPick !== undefined;
   const hasNext = setNextNote !== undefined && !!nextNote.trim();
   const disabled = !time || (needsPick && pick === undefined && !hasNext);
-  const hint = { fontSize: "10.5px", color: COLORS.dim, marginBottom: "-2px" };
   const reuse = (r) => {
     setNextNote(r.note);
     if (pick === undefined || pick === null) setPick(r.pick);
@@ -30,18 +29,8 @@ export function TimeAction({ label, time, setTime, pick, setPick, codes, project
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "8px", marginTop: "4px" }}>
       <input type="time" value={time} onChange={(e) => setTime(e.target.value)} autoFocus style={{ ...timeInputStyle, alignSelf: "flex-start" }} />
-      {setNote && (
-        <input
-          value={note}
-          onChange={(e) => setNote(e.target.value)}
-          onKeyDown={(e) => e.key === "Enter" && !disabled && onConfirm()}
-          placeholder="note on the segment ending (optional)"
-          style={noteInputStyle}
-        />
-      )}
       {setNextNote && (
         <>
-          {setNote && <div style={hint}>next</div>}
           <input
             value={nextNote}
             onChange={(e) => setNextNote(e.target.value)}
@@ -102,14 +91,12 @@ export function TodayPanel({ date, day, now, store, onOpenDay, showDayNote = tru
   const [action, setAction] = useState(null);
   const [time, setTime] = useState("");
   const [pick, setPick] = useState(undefined);
-  const [note, setNote] = useState("");
   const [nextNote, setNextNote] = useState("");
   const nowMin = now.getHours() * 60 + now.getMinutes();
 
   const begin = (a) => {
     setTime(nowHHMM(now));
     setPick(undefined);
-    setNote(openSegment(day)?.note || "");
     setNextNote("");
     setAction(a);
   };
@@ -121,8 +108,8 @@ export function TodayPanel({ date, day, now, store, onOpenDay, showDayNote = tru
     // No pick but a note: the time goes on "no code yet".
     const p = pick === undefined ? NO_CODE : pick;
     if (action === "in") clockIn(date, time, p, undefined, undefined, nextNote);
-    if (action === "switch") switchSegment(date, time, p, undefined, note, nextNote);
-    if (action === "out") clockOut(date, time, note);
+    if (action === "switch") switchSegment(date, time, p, undefined, undefined, nextNote);
+    if (action === "out") clockOut(date, time);
     setAction(null);
   };
 
@@ -166,8 +153,6 @@ export function TodayPanel({ date, day, now, store, onOpenDay, showDayNote = tru
         pick={pick}
         setPick={action === "out" ? undefined : setPick}
         allowBreak={action === "switch"}
-        note={note}
-        setNote={action === "in" ? undefined : setNote}
         nextNote={nextNote}
         setNextNote={action === "out" ? undefined : setNextNote}
         recent={recent}

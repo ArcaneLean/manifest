@@ -1069,11 +1069,11 @@ These came up in the process and were deliberately deferred — listed here so t
     logged, earned, bank, staleness) never reads notes, so editing a note on a booked week
     doesn't flag it. No DB migration — optional fields on existing rows. A day holding only
     a note is still stored (`shouldKeepDay`), but counts as "empty" for day status.
-  - **Writing** (`useHours`: `setDayNote`, `setSegmentNote`, plus a closing note on
-    `clockOut` / `switchSegment`): a tap-to-edit note under the running segment in the
-    today panel; a one-line note field on **switch** and **clock out**, prefilled with the
-    running note, for the segment that's ending (notes never carry over automatically — the
-    new segment gets its own note, see "no code yet" below); a day note at the bottom of the today panel; and in the
+  - **Writing** (`useHours`: `setDayNote`, `setSegmentNote`; `clockOut` / `switchSegment`
+    still accept a closing note, but the UI no longer sends one): a tap-to-edit note under the running segment in the
+    today panel (switch and clock out don't ask for a note on the segment that's ending —
+    it's already written while running; the new segment gets its own note, see "no code
+    yet" below); a day note at the bottom of the today panel; and in the
     day view a "day note" section, tap-to-edit notes under each segment, and a note field per
     segment in edit mode. Starting/stopping from Work tasks doesn't prompt.
   - **Reading**: in booking, tapping a cell or a day header shows that day's whole log under
