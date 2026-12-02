@@ -4,38 +4,74 @@
 import { useState } from "react";
 import { COLORS } from "../../theme/colors.js";
 import { nowHHMM, timeToMinutes } from "../../lib/timeUtils.js";
-import { openSegment, paidMinutes, loggedMinutes, isAtOffice } from "../../lib/hours2/day.js";
+import { openSegment, paidMinutes, loggedMinutes, isAtOffice, unassignedMinutes, recentNotes, NO_CODE } from "../../lib/hours2/day.js";
 import { dayLabel } from "../../lib/hours2/week.js";
 import { Section, PickChip, primaryBtnStyle, secondaryBtnStyle, timeInputStyle, linkStyle, disabledStyle, fmt } from "./ui.jsx";
-import { codeLabel, codeColor, pickableCodes, taskTitle } from "./codes.js";
+import { codeLabel, codeColor, pickableCodes, taskTitle, segmentLabel, segmentColor, NO_CODE_LABEL } from "./codes.js";
 import { NoteInput, noteInputStyle } from "./notes.jsx";
 
-// Time input + (optionally) an explicit code-or-break picker. No default
-// selection, so a quick clock-in can never silently land on the wrong code.
-// `setNote` (switch / clock out) adds a one-line note for the segment that's
-// ending, prefilled with its running note.
-export function TimeAction({ label, time, setTime, pick, setPick, codes, projects, allowBreak, note, setNote, onConfirm, onCancel }) {
+// Time input + (optionally) an explicit code / "no code yet" / break picker,
+// and notes. No default selection, so a quick clock-in can never silently
+// land on the wrong code — but typing or reusing a note is enough on its own:
+// that logs the time on "no code yet", to put on a code later (ARCHITECTURE.md
+// §7 "Hours notes").
+// `setNextNote` (clock in / switch) is the new segment's note, with recently
+// used notes to reuse in one tap. The running segment's own note is edited
+// in place in the panel, so ending a segment doesn't ask for one.
+export function TimeAction({ label, time, setTime, pick, setPick, codes, projects, allowBreak, nextNote, setNextNote, recent = [], onConfirm, onCancel }) {
   const needsPick = setPick !== undefined;
-  const disabled = !time || (needsPick && pick === undefined);
+  const hasNext = setNextNote !== undefined && !!nextNote.trim();
+  const disabled = !time || (needsPick && pick === undefined && !hasNext);
+  const reuse = (r) => {
+    setNextNote(r.note);
+    if (pick === undefined || pick === null) setPick(r.pick);
+  };
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "8px", marginTop: "4px" }}>
       <input type="time" value={time} onChange={(e) => setTime(e.target.value)} autoFocus style={{ ...timeInputStyle, alignSelf: "flex-start" }} />
+      {setNextNote && (
+        <>
+          <input
+            value={nextNote}
+            onChange={(e) => setNextNote(e.target.value)}
+            onKeyDown={(e) => e.key === "Enter" && !disabled && onConfirm()}
+            placeholder="what you're working on (note)"
+            style={noteInputStyle}
+          />
+          {recent.length > 0 && (
+            <div style={{ display: "flex", flexWrap: "wrap", gap: "6px" }}>
+              {recent.map((r) => (
+                <span
+                  key={r.note}
+                  onClick={() => reuse(r)}
+                  style={{
+                    fontSize: "11px",
+                    padding: "4px 8px",
+                    borderRadius: "5px",
+                    border: `1px dashed ${nextNote.trim().toLowerCase() === r.note.toLowerCase() ? COLORS.amber : COLORS.border}`,
+                    color: nextNote.trim().toLowerCase() === r.note.toLowerCase() ? COLORS.amber : COLORS.dim,
+                    cursor: "pointer",
+                    maxWidth: "100%",
+                    overflow: "hidden",
+                    textOverflow: "ellipsis",
+                    whiteSpace: "nowrap",
+                  }}
+                >
+                  ↺ {r.note}
+                </span>
+              ))}
+            </div>
+          )}
+        </>
+      )}
       {needsPick && (
         <div style={{ display: "flex", flexWrap: "wrap", gap: "6px" }}>
           {allowBreak && <PickChip label="break" color={COLORS.dim} active={pick === null} onClick={() => setPick(null)} />}
+          <PickChip label={NO_CODE_LABEL} color={COLORS.amberDim} active={pick === NO_CODE || (pick === undefined && hasNext)} onClick={() => setPick(NO_CODE)} />
           {pickableCodes(codes, projects).map((c) => (
             <PickChip key={c.id} label={codeLabel(c.id, codes, projects)} color={codeColor(c.id, codes, projects)} active={pick === c.id} onClick={() => setPick(c.id)} />
           ))}
         </div>
-      )}
-      {setNote && (
-        <input
-          value={note}
-          onChange={(e) => setNote(e.target.value)}
-          onKeyDown={(e) => e.key === "Enter" && !disabled && onConfirm()}
-          placeholder="note on the segment ending (optional)"
-          style={noteInputStyle}
-        />
       )}
       <div style={{ display: "flex", gap: "8px" }}>
         <button onClick={onConfirm} disabled={disabled} style={disabledStyle(primaryBtnStyle, disabled)}>
@@ -51,17 +87,17 @@ export function TimeAction({ label, time, setTime, pick, setPick, codes, project
 
 // `showDayNote` is off on the day view, which has its own day-note section.
 export function TodayPanel({ date, day, now, store, onOpenDay, showDayNote = true }) {
-  const { codes, projects, settings, clockIn, switchSegment, clockOut, arrive, leave, setDayNote, setSegmentNote } = store;
+  const { worklog, codes, projects, settings, clockIn, switchSegment, clockOut, arrive, leave, setDayNote, setSegmentNote } = store;
   const [action, setAction] = useState(null);
   const [time, setTime] = useState("");
   const [pick, setPick] = useState(undefined);
-  const [note, setNote] = useState("");
+  const [nextNote, setNextNote] = useState("");
   const nowMin = now.getHours() * 60 + now.getMinutes();
 
   const begin = (a) => {
     setTime(nowHHMM(now));
     setPick(undefined);
-    setNote(openSegment(day)?.note || "");
+    setNextNote("");
     setAction(a);
   };
   const cancel = () => setAction(null);
@@ -69,9 +105,11 @@ export function TodayPanel({ date, day, now, store, onOpenDay, showDayNote = tru
     if (!time) return;
     if (action === "arrive") arrive(date, time);
     if (action === "leave") leave(date, time);
-    if (action === "in" && pick !== undefined) clockIn(date, time, pick);
-    if (action === "switch" && pick !== undefined) switchSegment(date, time, pick, undefined, note);
-    if (action === "out") clockOut(date, time, note);
+    // No pick but a note: the time goes on "no code yet".
+    const p = pick === undefined ? NO_CODE : pick;
+    if (action === "in") clockIn(date, time, p, undefined, undefined, nextNote);
+    if (action === "switch") switchSegment(date, time, p, undefined, undefined, nextNote);
+    if (action === "out") clockOut(date, time);
     setAction(null);
   };
 
@@ -79,6 +117,8 @@ export function TodayPanel({ date, day, now, store, onOpenDay, showDayNote = tru
   const atOffice = isAtOffice(day);
   const paid = paidMinutes(day, { lunchMin: settings.lunchMin, nowMin });
   const logged = loggedMinutes(day, nowMin);
+  const unassigned = unassignedMinutes(day, nowMin);
+  const recent = action === "in" || action === "switch" ? recentNotes(worklog, { exclude: action === "switch" ? openSegment(day)?.note : undefined }) : [];
   const actionProps = { time, setTime, codes, projects, onConfirm: confirm, onCancel: cancel };
 
   const labelStyle = { fontSize: "11px", color: COLORS.dim, width: "46px", flexShrink: 0, paddingTop: "7px" };
@@ -113,8 +153,9 @@ export function TodayPanel({ date, day, now, store, onOpenDay, showDayNote = tru
         pick={pick}
         setPick={action === "out" ? undefined : setPick}
         allowBreak={action === "switch"}
-        note={note}
-        setNote={action === "in" ? undefined : setNote}
+        nextNote={nextNote}
+        setNextNote={action === "out" ? undefined : setNextNote}
+        recent={recent}
       />
     );
   else if (open) {
@@ -122,14 +163,10 @@ export function TodayPanel({ date, day, now, store, onOpenDay, showDayNote = tru
     logBody = (
       <div>
         <div style={{ fontSize: "12.5px", marginBottom: "8px", paddingTop: "6px" }}>
-          {open.codeId ? (
-            <span style={{ color: codeColor(open.codeId, codes, projects) }}>
-              {codeLabel(open.codeId, codes, projects)}
-              {taskTitle(open.taskId, store.workTasks) && <span style={{ color: COLORS.text }}> · {taskTitle(open.taskId, store.workTasks)}</span>}
-            </span>
-          ) : (
-            <span style={{ color: COLORS.dim }}>break</span>
-          )}{" "}
+          <span style={{ color: segmentColor(open, codes, projects) }}>
+            {segmentLabel(open, codes, projects)}
+            {open.codeId && taskTitle(open.taskId, store.workTasks) && <span style={{ color: COLORS.text }}> · {taskTitle(open.taskId, store.workTasks)}</span>}
+          </span>{" "}
           since {open.start} · {fmt(elapsed)}
         </div>
         <NoteInput value={open.note} onSave={(t) => setSegmentNote(date, day.segments.length - 1, t)} style={{ marginBottom: "10px" }} />
@@ -172,6 +209,19 @@ export function TodayPanel({ date, day, now, store, onOpenDay, showDayNote = tru
       <div style={{ fontSize: "11.5px", color: COLORS.dim }}>
         paid so far <span style={{ color: COLORS.amber, fontWeight: 600 }}>{fmt(paid)}</span> · logged{" "}
         <span style={{ color: COLORS.text, fontWeight: 600 }}>{fmt(logged)}</span>
+        {unassigned > 0 && (
+          <>
+            {" "}· <span style={{ color: COLORS.amber, fontWeight: 600 }}>{fmt(unassigned)}</span> no code yet
+            {onOpenDay && (
+              <>
+                {" "}
+                <span onClick={onOpenDay} style={linkStyle}>
+                  assign →
+                </span>
+              </>
+            )}
+          </>
+        )}
       </div>
       {showDayNote && (
         <div style={{ ...lineStyle, marginTop: "10px", marginBottom: 0 }}>

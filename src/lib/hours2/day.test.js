@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { paidMinutes, loggedMinutes, loggedByCode, officeMinutes, dayStatus, dayKind, withNote, hasNotes, shouldKeepDay } from "./day.js";
+import { paidMinutes, loggedMinutes, loggedByCode, officeMinutes, dayStatus, dayKind, withNote, hasNotes, shouldKeepDay, unassignedMinutes, unassignedGroups, assignSegments, withPick, recentNotes, NO_CODE } from "./day.js";
 
 const seg = (start, end, codeId = "a") => ({ start, end, codeId });
 
@@ -93,5 +93,63 @@ describe("notes", () => {
     expect(paidMinutes(noted)).toBe(paidMinutes(plain));
     expect(loggedByCode(noted)).toEqual(loggedByCode(plain));
     expect(hasNotes(noted)).toBe(true);
+  });
+});
+
+describe("no-code-yet segments", () => {
+  const nc = (start, end, note) => ({ start, end, codeId: null, unassigned: true, ...(note ? { note } : {}) });
+
+  it("count as paid on a home day, but aren't logged on any code", () => {
+    const day = { date: "x", segments: [seg("09:00", "10:00"), nc("10:00", "11:30", "bug"), seg("11:30", "12:00", null)] };
+    expect(paidMinutes(day)).toBe(150);
+    expect(loggedMinutes(day)).toBe(60);
+    expect(unassignedMinutes(day)).toBe(90);
+  });
+
+  it("an open one projects to now", () => {
+    const day = { date: "x", segments: [nc("09:00", null)] };
+    expect(unassignedMinutes(day, 9 * 60 + 40)).toBe(40);
+  });
+
+  it("group by note (case-insensitive) and assign in one go", () => {
+    const day = { date: "x", segments: [nc("09:00", "10:00", "Bug"), nc("10:00", "10:30", "review"), nc("10:30", "11:00", "bug"), nc("11:00", "11:15")] };
+    const groups = unassignedGroups(day);
+    expect(groups).toEqual([
+      { note: "Bug", minutes: 90, indexes: [0, 2] },
+      { note: "review", minutes: 30, indexes: [1] },
+      { note: "", minutes: 15, indexes: [3] },
+    ]);
+    const next = assignSegments(day, groups[0].indexes, "a");
+    expect(next.segments[0]).toEqual({ start: "09:00", end: "10:00", codeId: "a", note: "Bug" });
+    expect(loggedByCode(next)).toEqual({ a: 90 });
+    expect(unassignedMinutes(next)).toBe(45);
+  });
+
+  it("withPick: break drops the task link, no-code keeps it", () => {
+    const s = { start: "09:00", end: null, codeId: "a", taskId: "t" };
+    expect(withPick(s, null)).toEqual({ start: "09:00", end: null, codeId: null });
+    expect(withPick(s, NO_CODE)).toEqual({ start: "09:00", end: null, codeId: null, unassigned: true, taskId: "t" });
+    expect(withPick(nc("09:00", null), "b")).toEqual({ start: "09:00", end: null, codeId: "b" });
+  });
+});
+
+describe("recentNotes", () => {
+  it("newest first, unique, work segments only, with the code last used", () => {
+    const worklog = {
+      "2026-12-01": { segments: [{ start: "09:00", end: "10:00", codeId: "a", note: "Bug" }, { start: "10:00", end: "11:00", codeId: "a", note: "old" }] },
+      "2026-12-02": {
+        segments: [
+          { start: "09:00", end: "10:00", codeId: null, unassigned: true, note: "bug" },
+          { start: "10:00", end: "10:30", codeId: null, note: "coffee" },
+          { start: "10:30", end: null, codeId: "b", note: "review" },
+        ],
+      },
+    };
+    expect(recentNotes(worklog)).toEqual([
+      { note: "review", pick: "b" },
+      { note: "bug", pick: NO_CODE },
+      { note: "old", pick: "a" },
+    ]);
+    expect(recentNotes(worklog, { exclude: "Review", limit: 1 })).toEqual([{ note: "bug", pick: NO_CODE }]);
   });
 });

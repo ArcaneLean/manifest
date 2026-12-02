@@ -122,6 +122,7 @@ export default function BookingView({ weekStart, store, now, back }) {
     const out = [];
     if (current.error) out.push(current.error);
     for (const d of summary.incomplete) out.push(`${dayLabel(d)} isn't clocked out / left yet — fix that day first`);
+    for (const u of summary.unassigned) out.push(`${dayLabel(u.date)} has ${fmt(u.minutes)} with no code yet — assign it on that day first`);
     out.push(...validateBooking(lines, summary.bookingDays, { dayMin: summary.dayMin }).map((e) => e.replace(/^(\d{4}-\d{2}-\d{2})/, (d) => dayLabel(d))));
     return out;
   }, [current.error, summary, lines]);

@@ -1,10 +1,11 @@
 import { useEffect, useState } from "react";
 import { listWorklog, putWorklogEntry, deleteWorklogEntry } from "../lib/hoursRepo.js";
-import { shouldKeepDay, openSegment, withNote } from "../lib/hours2/day.js";
+import { shouldKeepDay, openSegment, withNote, withPick, assignSegments } from "../lib/hours2/day.js";
 
 // Hours 2.0 worklog — one WorkDay per date (see ARCHITECTURE.md §7 "Hours
 // 2.0"): an optional office visit (officeIn/officeOut/officeLunch), an
-// optional dayOff, code-tagged segments (codeId null = break), and free-text
+// optional dayOff, code-tagged segments (codeId null = break, or work with no code yet
+// when `unassigned`), and free-text
 // notes on the day and on segments (never read by the Hours math).
 export function useHours() {
   const [worklog, setWorklog] = useState({});
@@ -58,11 +59,16 @@ export function useHours() {
   // home after an office day): appends an open segment on `codeId`.
   // `taskId` is set when started from Work tasks (ARCHITECTURE.md §7 "Work
   // tasks") — the Hours math ignores it; it only drives per-task actuals.
-  // `closingNote` (switch only) is the note for the segment being closed.
-  const clockIn = (date, time, codeId, taskId, closingNote) =>
+  // `codeId` may also be NO_CODE (work, code decided later). `closingNote`
+  // (switch only) is the note for the segment being closed; `note` the new
+  // segment's own (e.g. a reused note when switching back to earlier work).
+  const clockIn = (date, time, codeId, taskId, closingNote, note) =>
     updateDay(date, (d) => ({
       ...d,
-      segments: [...closeOpen(d.segments || [], time, closingNote), { start: time, end: null, codeId, ...(taskId ? { taskId } : {}) }],
+      segments: [
+        ...closeOpen(d.segments || [], time, closingNote),
+        withNote(withPick({ start: time, end: null, ...(taskId ? { taskId } : {}) }, codeId), note),
+      ],
     }));
 
   // Closes the open segment and opens one on a different code/break.
@@ -76,10 +82,14 @@ export function useHours() {
   const setSegmentNote = (date, index, text) =>
     updateDay(date, (d) => ({ ...d, segments: (d.segments || []).map((s, i) => (i === index ? withNote(s, text) : s)) }));
 
+  // Puts segments `indexes` of a day on a code — deciding afterwards where
+  // time logged against notes goes.
+  const assignCode = (date, indexes, codeId) => updateDay(date, (d) => assignSegments(d, indexes, codeId));
+
   // Office arrival/departure — separate from logging: paid from arrival even
   // if the first log starts later.
   const arrive = (date, time) => updateDay(date, (d) => ({ ...d, officeIn: time, officeOut: d.officeOut || null }));
   const leave = (date, time) => updateDay(date, (d) => ({ ...d, officeOut: time }));
 
-  return { worklog, loading, updateDay, saveDay, clearDay, clockIn, switchSegment, clockOut, arrive, leave, setDayNote, setSegmentNote };
+  return { worklog, loading, updateDay, saveDay, clearDay, clockIn, switchSegment, clockOut, arrive, leave, setDayNote, setSegmentNote, assignCode };
 }

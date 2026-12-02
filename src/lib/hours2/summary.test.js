@@ -47,6 +47,15 @@ describe("summarizeWeek", () => {
     expect(earned).toEqual({ a: 1200, b: 240, c: 60 });
   });
 
+  it("lists days with work that has no code yet", () => {
+    const wl = { ...worklog, "2026-09-22": { date: "2026-09-22", segments: [seg("08:00", "12:00"), { start: "12:30", end: "16:30", codeId: null, unassigned: true }] } };
+    const w = summarizeWeek("2026-09-21", wl, DEFAULT_SETTINGS, { todayISO: "2026-09-28" });
+    expect(w.unassigned).toEqual([{ date: "2026-09-22", minutes: 240 }]);
+    expect(w.paid).toBe(s.paid);
+    expect(w.logged).toBe(s.logged - 240);
+    expect(s.unassigned).toEqual([]);
+  });
+
   it("earned sums to paid", () => {
     const { earned } = earnedForWeek(s, { kind: "proportional" });
     expect(Object.values(earned).reduce((a, b) => a + b, 0)).toBe(s.paid);
