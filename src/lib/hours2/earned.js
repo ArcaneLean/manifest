@@ -5,6 +5,9 @@
 //   { kind: "proportional" }           — spread by each code's logged share
 //   { kind: "single", codeId }         — all of it on one chosen code
 // Either way Σ earned = paid exactly (whole minutes).
+// `pinned` ({ codeId: minutes }) is gap already assigned per day — a day can
+// send its own unlogged time to a chosen code (`WorkDay.gapCodeId`). That part
+// goes straight to its code; only the rest of the gap follows the week's mode.
 import { sumValues } from "./day.js";
 
 // Splits integer `total` over `weights` (non-negative) with largest-remainder
@@ -31,17 +34,19 @@ export function apportion(weights, total) {
   return out;
 }
 
-export function earnedByCode(logged, paid, gapMode) {
+export function earnedByCode(logged, paid, gapMode, pinned = {}) {
   const loggedTotal = sumValues(logged);
   const gap = paid - loggedTotal;
   const earned = { ...logged };
-  if (gap === 0) return { earned, gap };
+  for (const [k, v] of Object.entries(pinned)) if (v) earned[k] = (earned[k] || 0) + v;
+  const rest = gap - sumValues(pinned);
+  if (rest === 0) return { earned, gap };
   if (gapMode && gapMode.kind === "single") {
     if (!gapMode.codeId) return { error: "pick a code for the gap", gap };
-    earned[gapMode.codeId] = (earned[gapMode.codeId] || 0) + gap;
+    earned[gapMode.codeId] = (earned[gapMode.codeId] || 0) + rest;
     return { earned, gap };
   }
-  const shares = apportion(logged, gap);
+  const shares = apportion(logged, rest);
   if (!shares) return { error: "nothing logged to spread the gap over — put it on one code", gap };
   for (const [k, v] of Object.entries(shares)) earned[k] += v;
   return { earned, gap };

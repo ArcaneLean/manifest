@@ -109,6 +109,7 @@ interface WorkDay {               // `worklog` store, keyed by date — Hours 2.
   officeOut?: string | null;      // "HH:MM" office departure
   officeLunch?: boolean;          // deduct the 30m office lunch (default on when officeIn set)
   dayOff?: "leave" | null;
+  gapCodeId?: string;             // this day's unlogged gap goes to this code (§7 "Hours 2.0" → earned)
   note?: string;                  // free-text day note (§7 "Hours notes"); never read by the math
   segments: WorkSegment[];        // sequential, non-overlapping
 }
@@ -948,6 +949,13 @@ These came up in the process and were deliberately deferred — listed here so t
     - *Proportional*: `earned[code] = logged[code] + gap × logged[code] / logged_week`.
     - *Single code*: the whole gap goes to one selected code (e.g. Blenddata internal).
       `earned[code] = logged[code] (+ gap for the selected code)`.
+
+    - *Per day* (overrides the week's mode for that day): a day can send its own gap
+      (`paid − logged` for that day) to a chosen code (`WorkDay.gapCodeId`, picked on the day
+      view under the stats). Those minutes go straight to that code, and only the rest of the
+      week's gap follows the week's mode. A day without one ("week default") follows the mode
+      as before. Leave days are skipped. Changing it on a booked week changes earned, so the
+      week gets the "changed since booked" flag like any other edit.
 
     Either way `Σ earned = paid`. The booking screen shows **both results side by side**
     (earned, proposed booking and bank-after per code) so the choice is made while seeing

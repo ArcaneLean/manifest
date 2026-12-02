@@ -23,7 +23,7 @@ function hm(min) {
 }
 
 function modeResult(summary, before, gapMode) {
-  const res = earnedByCode(summary.loggedByCode, summary.paid, gapMode);
+  const res = earnedByCode(summary.loggedByCode, summary.paid, gapMode, summary.pinnedGap);
   if (res.error) return { error: res.error, gap: res.gap };
   const lines = proposeBooking({ earned: res.earned, bank: before, days: summary.bookingDays, loggedByDay: summary.loggedByDay, dayMin: summary.dayMin });
   const bankAfter = addInto(addInto({ ...before }, res.earned), bookedByCode(lines), -1);
@@ -167,6 +167,15 @@ export default function BookingView({ weekStart, store, now, back }) {
       />
 
       <Section label={`gap this week: ${fmtSigned(current.gap ?? proportional.gap)} (paid ${fmt(summary.paid)} − logged ${fmt(summary.logged)})`}>
+        {Object.keys(summary.pinnedGap).length > 0 && (
+          <div style={{ fontSize: "11.5px", color: COLORS.dim, marginBottom: "10px" }}>
+            set per day:{" "}
+            {sortCodeIds(Object.keys(summary.pinnedGap), codes, projects)
+              .map((id) => `${fmtSigned(summary.pinnedGap[id])} → ${codeLabel(id, codes, projects)}`)
+              .join(" · ")}
+            . The mode below only covers the rest.
+          </div>
+        )}
         <ModeCard title="proportional" selected={kind === "proportional"} result={proportional} onUse={() => use("proportional")} store={store} />
         <ModeCard title="single code" selected={kind === "single"} result={single} onUse={() => use("single")} store={store}>
           <select

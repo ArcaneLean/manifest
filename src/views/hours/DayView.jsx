@@ -139,6 +139,30 @@ export default function DayView({ date, store, now, go, replace }) {
             { label: "gap", value: fmtSigned(paid - logged), color: signColor(paid - logged) },
           ]}
         />
+        {!isLeave(day) && (
+          <div style={{ display: "flex", alignItems: "center", gap: "8px", marginTop: "12px" }}>
+            <span style={{ fontSize: "11px", color: COLORS.dim, flexShrink: 0 }}>unlogged gap →</span>
+            <select
+              aria-label="code for this day's unlogged gap"
+              value={day.gapCodeId || ""}
+              onChange={(e) => {
+                const gapCodeId = e.target.value;
+                updateDay(date, ({ gapCodeId: _old, ...d }) => (gapCodeId ? { ...d, gapCodeId } : d));
+              }}
+              style={{ ...timeInputStyle, flex: 1, minWidth: 0, padding: "5px 6px", fontSize: "12px" }}
+            >
+              <option value="">week default (set when booking)</option>
+              {day.gapCodeId && !pickableCodes(codes, projects).some((c) => c.id === day.gapCodeId) && (
+                <option value={day.gapCodeId}>{codeLabel(day.gapCodeId, codes, projects)} (archived)</option>
+              )}
+              {pickableCodes(codes, projects).map((c) => (
+                <option key={c.id} value={c.id}>
+                  {codeLabel(c.id, codes, projects)}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
         {Object.keys(byCode).length > 0 && (
           <div style={{ display: "flex", flexWrap: "wrap", gap: "6px", marginTop: "12px" }}>
             {sortCodeIds(Object.keys(byCode), codes, projects).map((id) => (
