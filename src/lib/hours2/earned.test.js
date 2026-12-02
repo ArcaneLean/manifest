@@ -40,4 +40,14 @@ describe("earnedByCode", () => {
     expect(earnedByCode({}, 480, { kind: "proportional" }).error).toBeTruthy();
     expect(earnedByCode({}, 480, { kind: "single", codeId: "a" }).earned).toEqual({ a: 480 });
   });
+  it("pinned per-day gap goes to its code; only the rest follows the mode", () => {
+    // gap 100: 60 pinned to c by a day, the remaining 40 by mode
+    expect(earnedByCode(logged, 1900, { kind: "single", codeId: "a" }, { c: 60 }).earned).toEqual({ a: 1240, b: 600, c: 60 });
+    const prop = earnedByCode(logged, 1900, { kind: "proportional" }, { c: 60 }).earned;
+    expect(prop).toEqual({ a: 1227, b: 613, c: 60 });
+    expect(sum(prop)).toBe(1900);
+  });
+  it("fully pinned gap needs no mode, even with nothing logged", () => {
+    expect(earnedByCode({}, 480, { kind: "proportional" }, { a: 480 }).earned).toEqual({ a: 480 });
+  });
 });

@@ -1,12 +1,18 @@
 // Per-day Hours 2.0 math — see ARCHITECTURE.md §7 ("Hours 2.0"). Pure: no
 // IndexedDB/React. A day is a WorkDay:
-//   { date, officeIn?, officeOut?, officeLunch?, dayOff?, note?, segments: [{start, end, codeId, taskId?, note?}] }
+//   { date, officeIn?, officeOut?, officeLunch?, dayOff?, gapCodeId?, note?, segments: [{start, end, codeId, taskId?, note?}] }
 // `codeId: null` is a break. Times are local "HH:MM"; `nowMin` (minutes since
 // midnight) is passed only for today, to project open segments / an open
 // office visit up to now.
 import { timeToMinutes } from "../timeUtils.js";
 
 export const DEFAULT_LUNCH_MIN = 30;
+
+// The code this day's unlogged gap (paid − logged) goes to, or null to
+// follow the week's gap mode at booking time.
+export function dayGapCode(day) {
+  return (day && day.gapCodeId) || null;
+}
 
 export function isLeave(day) {
   return !!day && day.dayOff === "leave";

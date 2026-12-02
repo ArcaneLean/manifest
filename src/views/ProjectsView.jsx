@@ -147,6 +147,7 @@ function ProjectForm({ name, setName, color, setColor, codeDrafts, setCodeDrafts
 function usedCodeIdsOf(store) {
   const used = new Set();
   for (const day of Object.values(store.worklog)) for (const s of day.segments || []) if (s.codeId) used.add(s.codeId);
+  for (const day of Object.values(store.worklog)) if (day.gapCodeId) used.add(day.gapCodeId);
   for (const b of Object.values(store.bookings)) for (const l of b.lines || []) used.add(l.codeId);
   for (const id of Object.keys(store.settings.opening?.perCode || {})) used.add(id);
   return used;

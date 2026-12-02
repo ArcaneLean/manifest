@@ -126,6 +126,11 @@ export default function WeekView({ weekStart, store, now, go, replace }) {
             </div>
             {d.status === "incomplete" && <div style={{ fontSize: "11px", color: COLORS.amber, marginTop: "4px", marginLeft: "66px" }}>not clocked out / left</div>}
             {d.status === "open" && <div style={{ fontSize: "11px", color: COLORS.dim, marginTop: "4px", marginLeft: "66px" }}>running</div>}
+            {d.gapCodeId && !d.leave && d.paid !== d.logged && (
+              <div style={{ fontSize: "11px", color: COLORS.dim, marginTop: "4px", marginLeft: "66px" }}>
+                gap {fmtSigned(d.paid - d.logged)} → {codeLabel(d.gapCodeId, codes, projects)}
+              </div>
+            )}
           </Row>
         ))}
       </div>

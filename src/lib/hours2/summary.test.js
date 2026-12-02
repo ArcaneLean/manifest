@@ -39,6 +39,14 @@ describe("summarizeWeek", () => {
     expect(w.bookingDays.map((d) => d.date)).toEqual(s.bookingDays.map((d) => d.date));
   });
 
+  it("a day's own gap code takes that day's gap; the rest follows the week mode", () => {
+    const wl = { ...worklog, "2026-09-23": { ...worklog["2026-09-23"], gapCodeId: "c" } };
+    const w = summarizeWeek("2026-09-21", wl, DEFAULT_SETTINGS, { todayISO: "2026-09-28" });
+    expect(w.pinnedGap).toEqual({ c: 60 });
+    const { earned } = earnedForWeek(w, { kind: "single", codeId: "b" });
+    expect(earned).toEqual({ a: 1200, b: 240, c: 60 });
+  });
+
   it("earned sums to paid", () => {
     const { earned } = earnedForWeek(s, { kind: "proportional" });
     expect(Object.values(earned).reduce((a, b) => a + b, 0)).toBe(s.paid);
