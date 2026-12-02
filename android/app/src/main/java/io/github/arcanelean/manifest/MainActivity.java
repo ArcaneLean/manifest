@@ -6,9 +6,12 @@ import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Intent;
 import android.net.Uri;
+import android.graphics.Insets;
+import android.os.Build;
 import android.os.Bundle;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.WindowInsets;
 import android.webkit.CookieManager;
 import android.webkit.JavascriptInterface;
 import android.webkit.ValueCallback;
@@ -17,6 +20,7 @@ import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import android.widget.FrameLayout;
 import android.widget.Toast;
 
 import org.json.JSONObject;
@@ -59,7 +63,12 @@ public class MainActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         webView.setBackgroundColor(getColor(R.color.bg));
         webView.setOverScrollMode(View.OVER_SCROLL_NEVER);
-        setContentView(webView);
+
+        FrameLayout root = new FrameLayout(this);
+        root.setBackgroundColor(getColor(R.color.bg));
+        root.addView(webView);
+        setContentView(root);
+        keepClearOfSystemBars(root);
 
         WebSettings s = webView.getSettings();
         s.setJavaScriptEnabled(true);
@@ -80,6 +89,28 @@ public class MainActivity extends Activity {
         } else {
             webView.loadUrl(BuildConfig.START_URL);
         }
+    }
+
+    /**
+     * Apps targeting Android 15 are drawn edge to edge whether they like it or
+     * not, so the status bar and the navigation bar would sit on top of the
+     * page (hiding its header and back button). From Android 11 on we opt in
+     * explicitly on every version and pad the WebView by the bars, the display
+     * cutout and the keyboard, so behaviour is the same everywhere. The padding
+     * shows the root's background, which matches the page. The keyboard is
+     * included because adjustResize no longer resizes an edge-to-edge window.
+     * Older versions keep the default (window fits inside the bars).
+     */
+    private void keepClearOfSystemBars(View root) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return;
+        getWindow().setDecorFitsSystemWindows(false);
+        root.setOnApplyWindowInsetsListener((v, insets) -> {
+            Insets i = insets.getInsets(WindowInsets.Type.systemBars()
+                    | WindowInsets.Type.displayCutout()
+                    | WindowInsets.Type.ime());
+            v.setPadding(i.left, i.top, i.right, i.bottom);
+            return WindowInsets.CONSUMED;
+        });
     }
 
     static boolean isAllowed(Uri uri) {
