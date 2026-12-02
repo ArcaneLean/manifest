@@ -10,7 +10,7 @@ import { Page, Header, Section, Row, Stats, Dot, primaryBtnStyle, secondaryBtnSt
 import { WeekBadge } from "./WeeksView.jsx";
 import { weekInfo, bankBefore, sumValues, clockContext } from "./model.js";
 import { codeLabel, codeColor, sortCodeIds } from "./codes.js";
-import { hasNotes } from "../../lib/hours2/day.js";
+import { hasNotes, isWorkSegment } from "../../lib/hours2/day.js";
 import { WeekNotes } from "./notes.jsx";
 
 const KIND_LABEL = { office: "office", home: "home", "office+home": "office+home", leave: "leave" };
@@ -18,7 +18,7 @@ const KIND_LABEL = { office: "office", home: "home", "office+home": "office+home
 function daySpan(d) {
   if (!d.day) return "";
   if (d.day.officeIn) return `${d.day.officeIn}–${d.day.officeOut || "…"}`;
-  const segs = (d.day.segments || []).filter((s) => s.codeId);
+  const segs = (d.day.segments || []).filter(isWorkSegment);
   if (!segs.length) return "";
   return `${segs[0].start}–${segs[segs.length - 1].end || "…"}`;
 }
@@ -125,6 +125,7 @@ export default function WeekView({ weekStart, store, now, go, replace }) {
               <span style={{ fontSize: "12.5px", fontWeight: 600, color: d.paid ? COLORS.text : COLORS.dim }}>{d.leave ? "" : fmt(d.paid)}</span>
             </div>
             {d.status === "incomplete" && <div style={{ fontSize: "11px", color: COLORS.amber, marginTop: "4px", marginLeft: "66px" }}>not clocked out / left</div>}
+            {d.unassigned > 0 && <div style={{ fontSize: "11px", color: COLORS.amber, marginTop: "4px", marginLeft: "66px" }}>{fmt(d.unassigned)} no code yet</div>}
             {d.status === "open" && <div style={{ fontSize: "11px", color: COLORS.dim, marginTop: "4px", marginLeft: "66px" }}>running</div>}
             {d.gapCodeId && !d.leave && d.paid !== d.logged && (
               <div style={{ fontSize: "11px", color: COLORS.dim, marginTop: "4px", marginLeft: "66px" }}>

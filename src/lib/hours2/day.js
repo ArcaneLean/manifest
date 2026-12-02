@@ -1,7 +1,8 @@
 // Per-day Hours 2.0 math — see ARCHITECTURE.md §7 ("Hours 2.0"). Pure: no
 // IndexedDB/React. A day is a WorkDay:
-//   { date, officeIn?, officeOut?, officeLunch?, dayOff?, gapCodeId?, note?, segments: [{start, end, codeId, taskId?, note?}] }
-// `codeId: null` is a break. Times are local "HH:MM"; `nowMin` (minutes since
+//   { date, officeIn?, officeOut?, officeLunch?, dayOff?, gapCodeId?, note?, segments: [{start, end, codeId, unassigned?, taskId?, note?}] }
+// `codeId: null` is a break — unless `unassigned: true`: work whose code is
+// decided later (paid, but on no code until assigned). Times are local "HH:MM"; `nowMin` (minutes since
 // midnight) is passed only for today, to project open segments / an open
 // office visit up to now.
 import { timeToMinutes } from "../timeUtils.js";
@@ -12,6 +13,27 @@ export const DEFAULT_LUNCH_MIN = 30;
 // follow the week's gap mode at booking time.
 export function dayGapCode(day) {
   return (day && day.gapCodeId) || null;
+}
+
+// Segment kinds. `NO_CODE` is the UI's pick value for "work, code decided
+// later"; it is stored as `{ codeId: null, unassigned: true }`.
+export const NO_CODE = "no-code";
+
+export function isUnassigned(seg) {
+  return !!seg && !seg.codeId && !!seg.unassigned;
+}
+
+export function isWorkSegment(seg) {
+  return !!seg && (!!seg.codeId || !!seg.unassigned);
+}
+
+// A segment's `codeId`/`unassigned` set from a pick: a code id, null
+// (break) or NO_CODE. A break drops the work-task link.
+export function withPick(seg, pick) {
+  const { unassigned: _u, taskId, ...rest } = seg;
+  if (pick === NO_CODE) return { ...rest, ...(taskId ? { taskId } : {}), codeId: null, unassigned: true };
+  if (!pick) return { ...rest, codeId: null };
+  return { ...rest, ...(taskId ? { taskId } : {}), codeId: pick };
 }
 
 export function isLeave(day) {
@@ -56,6 +78,63 @@ export function loggedByCode(day, nowMin) {
   return out;
 }
 
+// Minutes of work with no code yet (still to assign).
+export function unassignedMinutes(day, nowMin) {
+  let total = 0;
+  for (const seg of (day && day.segments) || []) {
+    if (!isUnassigned(seg)) continue;
+    const b = segmentBounds(seg, nowMin);
+    if (b) total += Math.max(0, b[1] - b[0]);
+  }
+  return total;
+}
+
+// Unassigned work grouped by note (case-insensitive), in order of first
+// appearance: [{ note, minutes, indexes }] — `note` is "" for none. Lets
+// time logged against a note be put on a code in one go at the end of the day.
+export function unassignedGroups(day, nowMin) {
+  const groups = new Map();
+  (day?.segments || []).forEach((seg, i) => {
+    if (!isUnassigned(seg)) return;
+    const key = (seg.note || "").toLowerCase();
+    if (!groups.has(key)) groups.set(key, { note: seg.note || "", minutes: 0, indexes: [] });
+    const g = groups.get(key);
+    const b = segmentBounds(seg, nowMin);
+    if (b) g.minutes += Math.max(0, b[1] - b[0]);
+    g.indexes.push(i);
+  });
+  return [...groups.values()];
+}
+
+// Puts segments `indexes` of a day on `pick` (a code id or NO_CODE).
+export function assignSegments(day, indexes, pick) {
+  const set = new Set(indexes);
+  return { ...day, segments: (day.segments || []).map((s, i) => (set.has(i) ? withPick(s, pick) : s)) };
+}
+
+// Notes used on work segments, most recent first, unique (case-insensitive):
+// [{ note, pick }] where `pick` is the code it was last on, or NO_CODE.
+// For reusing a note when switching back to something worked on earlier.
+// `exclude` (the running segment's note) is left out.
+export function recentNotes(worklog, { limit = 8, exclude } = {}) {
+  const seen = new Set(exclude ? [exclude.toLowerCase()] : []);
+  const out = [];
+  const dates = Object.keys(worklog || {}).sort().reverse();
+  for (const date of dates) {
+    const segs = worklog[date].segments || [];
+    for (let i = segs.length - 1; i >= 0; i--) {
+      const s = segs[i];
+      if (!s.note || !isWorkSegment(s)) continue;
+      const key = s.note.toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push({ note: s.note, pick: s.codeId || NO_CODE });
+      if (out.length >= limit) return out;
+    }
+  }
+  return out;
+}
+
 export function sumValues(map) {
   return Object.values(map).reduce((s, v) => s + v, 0);
 }
@@ -80,7 +159,7 @@ export function paidMinutes(day, { lunchMin = DEFAULT_LUNCH_MIN, nowMin } = {}) 
   const office = officeBounds(day, nowMin);
   let outside = 0;
   for (const seg of day.segments || []) {
-    if (!seg.codeId) continue;
+    if (!isWorkSegment(seg)) continue;
     const b = segmentBounds(seg, nowMin);
     if (!b) continue;
     let len = b[1] - b[0];

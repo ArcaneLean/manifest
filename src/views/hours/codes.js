@@ -63,3 +63,17 @@ export function formatSignedHHMM(min) {
   const a = Math.abs(min);
   return `${sign}${Math.floor(a / 60)}:${String(a % 60).padStart(2, "0")}`;
 }
+
+// How a segment names itself: its code, "no code yet" (work whose code is
+// decided later — see ARCHITECTURE.md §7 "Hours notes"), or "break".
+export const NO_CODE_LABEL = "no code yet";
+
+export function segmentLabel(seg, codes, projects) {
+  if (seg.codeId) return codeLabel(seg.codeId, codes, projects);
+  return seg.unassigned ? NO_CODE_LABEL : "break";
+}
+
+export function segmentColor(seg, codes, projects) {
+  if (seg.codeId) return codeColor(seg.codeId, codes, projects);
+  return seg.unassigned ? COLORS.amberDim : COLORS.dim;
+}

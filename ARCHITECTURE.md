@@ -117,7 +117,8 @@ interface WorkDay {               // `worklog` store, keyed by date — Hours 2.
 interface WorkSegment {
   start: string;                  // "HH:MM"
   end: string | null;             // null while this segment is open (in progress)
-  codeId: string | null;          // BookingCode id; null = break
+  codeId: string | null;          // BookingCode id; null = break (unless `unassigned`)
+  unassigned?: true;              // work with no code yet — paid, put on a code later (§7 "Hours notes")
   taskId?: string;                // WorkTask id, set when started from Work tasks (§7)
   note?: string;                  // free-text segment note (§7 "Hours notes"); never read by the math
 }
@@ -1071,8 +1072,8 @@ These came up in the process and were deliberately deferred — listed here so t
   - **Writing** (`useHours`: `setDayNote`, `setSegmentNote`, plus a closing note on
     `clockOut` / `switchSegment`): a tap-to-edit note under the running segment in the
     today panel; a one-line note field on **switch** and **clock out**, prefilled with the
-    running note, for the segment that's ending (clock in has none — the new segment starts
-    empty, notes never carry over); a day note at the bottom of the today panel; and in the
+    running note, for the segment that's ending (notes never carry over automatically — the
+    new segment gets its own note, see "no code yet" below); a day note at the bottom of the today panel; and in the
     day view a "day note" section, tap-to-edit notes under each segment, and a note field per
     segment in edit mode. Starting/stopping from Work tasks doesn't prompt.
   - **Reading**: in booking, tapping a cell or a day header shows that day's whole log under
@@ -1080,6 +1081,23 @@ These came up in the process and were deliberately deferred — listed here so t
     is spotting time logged on one code that belongs on another); day headers with notes get
     a dot. The week view lists the week's notes above "book week". Components in
     `src/views/hours/notes.jsx`.
+  - **Logging on notes only ("no code yet")**: switching between a few things during the
+    day shouldn't force picking a code each time. A segment can be work with no code yet —
+    stored `{ codeId: null, unassigned: true }` (UI pick value `NO_CODE`, helpers
+    `isUnassigned` / `isWorkSegment` / `withPick` in `lib/hours2/day.js`). It counts as
+    **paid** like any work but isn't **logged** on a code, so until assigned it sits in the
+    day's gap. No migration — old rows never have the flag.
+    - **Clock in / switch** take a note for the *new* segment plus one-tap chips of recently
+      used notes (`recentNotes`: work segments, newest first, unique case-insensitively, the
+      running one left out). Reusing a note also picks the code it was last on (or "no code
+      yet") unless a code is already picked. Typing or reusing a note without picking a code
+      logs on "no code yet"; with neither, confirm stays disabled as before.
+    - **End of day**: the day view's "to assign" section groups no-code work by note
+      (`unassignedGroups`) and puts a whole group on a code in one tap (`assignSegments`,
+      `useHours.assignCode`); single segments can be changed in the editor. The today panel
+      and week view show how much is still without a code.
+    - **Booking** refuses to confirm a week with no-code time on any day (like a day left
+      running), so it never silently falls into the gap split.
 
 - **Work tasks (implemented)**: a separate launcher app for work, with different needs from
   the personal Task manager. Local-first (IndexedDB + Drive snapshot) — the online plan in §6.2

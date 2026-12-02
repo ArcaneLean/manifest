@@ -5,12 +5,12 @@ import { ChevronLeft, ChevronRight, Plus, X } from "lucide-react";
 import { COLORS } from "../../theme/colors.js";
 import { parseISODate } from "../../lib/dateUtils.js";
 import { dayLabel, weekStartOf, addDaysISO, isWeekend } from "../../lib/hours2/week.js";
-import { paidMinutes, loggedByCode, sumValues, hasOfficeLunch, isLeave, withNote } from "../../lib/hours2/day.js";
+import { paidMinutes, loggedByCode, sumValues, hasOfficeLunch, isLeave, withNote, withPick, unassignedGroups, NO_CODE } from "../../lib/hours2/day.js";
 import { isConfirmed } from "../../lib/hours2/bank.js";
 import { ConfirmDialog } from "../../components/ConfirmDialog.jsx";
 import { Page, Header, Section, Stats, PickChip, BracketCheck, Dot, timeInputStyle, primaryBtnStyle, secondaryBtnStyle, linkStyle, fmt, fmtSigned, signColor } from "./ui.jsx";
 import { TodayPanel } from "./TodayPanel.jsx";
-import { codeLabel, codeColor, pickableCodes, sortCodeIds, taskTitle } from "./codes.js";
+import { codeLabel, codeColor, pickableCodes, sortCodeIds, taskTitle, segmentLabel, segmentColor, NO_CODE_LABEL } from "./codes.js";
 import { clockContext } from "./model.js";
 import { NoteInput, noteInputStyle } from "./notes.jsx";
 
@@ -21,18 +21,15 @@ function SegmentRow({ seg, store, onChange, onRemove }) {
   return (
     <div style={{ marginBottom: "10px" }}>
     <div style={{ display: "flex", gap: "6px", alignItems: "center", marginBottom: "4px" }}>
-      <Dot color={seg.codeId ? codeColor(seg.codeId, codes, projects) : COLORS.dim} />
+      <Dot color={segmentColor(seg, codes, projects)} />
       <select
-        value={seg.codeId || ""}
-        onChange={(e) => {
-          const codeId = e.target.value || null;
-          // A break isn't work on a task, so it drops the task link.
-          const { taskId, ...rest } = seg;
-          onChange(codeId ? { ...seg, codeId } : { ...rest, codeId });
-        }}
+        value={seg.codeId || (seg.unassigned ? NO_CODE : "")}
+        // A break isn't work on a task, so it drops the task link (withPick).
+        onChange={(e) => onChange(withPick(seg, e.target.value || null))}
         style={{ ...timeInputStyle, flex: 1, padding: "6px 4px", minWidth: 0 }}
       >
         <option value="">break</option>
+        <option value={NO_CODE}>{NO_CODE_LABEL}</option>
         {!known && <option value={seg.codeId}>{codeLabel(seg.codeId, codes, projects)} (archived)</option>}
         {options.map((c) => (
           <option key={c.id} value={c.id}>
@@ -54,6 +51,53 @@ function SegmentRow({ seg, store, onChange, onRemove }) {
         style={{ ...noteInputStyle, marginLeft: "14px", width: "calc(100% - 34px)" }}
       />
     </div>
+  );
+}
+
+// Work logged on "no code yet", grouped by note, each group put on a code in
+// one tap — the end-of-day step of logging on notes only (ARCHITECTURE.md §7
+// "Hours notes"). Single segments can still be changed in the editor below.
+function AssignSection({ date, day, store, nowMin }) {
+  const { codes, projects, assignCode } = store;
+  const groups = unassignedGroups(day, nowMin);
+  const [openKey, setOpenKey] = useState(null);
+  if (!groups.length) return null;
+  const total = groups.reduce((s, g) => s + g.minutes, 0);
+  return (
+    <Section label={`to assign · ${fmt(total)} on ${NO_CODE_LABEL}`}>
+      {groups.map((g) => {
+        const key = g.note.toLowerCase();
+        const open = openKey === key;
+        return (
+          <div key={key} style={{ marginBottom: "10px" }}>
+            <div onClick={() => setOpenKey(open ? null : key)} style={{ display: "flex", gap: "10px", alignItems: "baseline", fontSize: "12.5px", cursor: "pointer" }}>
+              <span style={{ flex: 1, minWidth: 0, wordBreak: "break-word", color: g.note ? COLORS.text : COLORS.dim }}>{g.note || "// no note"}</span>
+              <span style={{ color: COLORS.dim, fontSize: "11px", flexShrink: 0 }}>
+                {g.indexes.length > 1 ? `${g.indexes.length}× · ` : ""}
+                <span style={{ color: COLORS.amber, fontWeight: 600 }}>{fmt(g.minutes)}</span> {open ? "▾" : "▸"}
+              </span>
+            </div>
+            {open && (
+              <div style={{ display: "flex", flexWrap: "wrap", gap: "6px", marginTop: "8px" }}>
+                {pickableCodes(codes, projects).map((c) => (
+                  <PickChip
+                    key={c.id}
+                    label={codeLabel(c.id, codes, projects)}
+                    color={codeColor(c.id, codes, projects)}
+                    active={false}
+                    onClick={() => {
+                      assignCode(date, g.indexes, c.id);
+                      setOpenKey(null);
+                    }}
+                  />
+                ))}
+              </div>
+            )}
+          </div>
+        );
+      })}
+      <div style={{ fontSize: "11px", color: COLORS.dim }}>tap a note to put all its time on a code · one segment at a time: edit below</div>
+    </Section>
   );
 }
 
@@ -88,6 +132,7 @@ export default function DayView({ date, store, now, go, replace }) {
       const base = prev || [];
       const last = base[base.length - 1];
       const start = last?.end || last?.start || day.officeIn || "09:00";
+      if (last?.unassigned) return [...base, { start, end: null, codeId: null, unassigned: true }];
       return [...base, { start, end: null, codeId: last?.codeId ?? pickableCodes(codes, projects)[0]?.id ?? null }];
     });
   const saveEdit = () => {
@@ -126,6 +171,8 @@ export default function DayView({ date, store, now, go, replace }) {
       )}
 
       {isToday && !isLeave(day) && <TodayPanel date={date} day={worklog[date]} now={now} store={store} showDayNote={false} />}
+
+      {!draft && <AssignSection date={date} day={day} store={store} nowMin={nowMin} />}
 
       <Section label="day note">
         <NoteInput value={day.note} onSave={(t) => setDayNote(date, t)} placeholder="+ add a note for the day" />
@@ -241,12 +288,12 @@ export default function DayView({ date, store, now, go, replace }) {
           segments.map((seg, i) => (
             <div key={i} style={{ padding: "5px 0" }}>
               <div style={{ display: "flex", alignItems: "center", gap: "10px", fontSize: "12.5px" }}>
-                <Dot color={seg.codeId ? codeColor(seg.codeId, codes, projects) : COLORS.dim} />
+                <Dot color={segmentColor(seg, codes, projects)} />
                 <span style={{ color: COLORS.dim, width: "96px" }}>
                   {seg.start}–{seg.end || "…"}
                 </span>
-                <span style={{ flex: 1, minWidth: 0, color: seg.codeId ? COLORS.text : COLORS.dim }}>
-                  {seg.codeId ? codeLabel(seg.codeId, codes, projects) : "break"}
+                <span style={{ flex: 1, minWidth: 0, color: seg.codeId ? COLORS.text : seg.unassigned ? COLORS.amber : COLORS.dim }}>
+                  {segmentLabel(seg, codes, projects)}
                   {seg.codeId && taskTitle(seg.taskId, workTasks) && <span style={{ color: COLORS.dim }}> · {taskTitle(seg.taskId, workTasks)}</span>}
                 </span>
               </div>

@@ -2,7 +2,7 @@
 // ARCHITECTURE.md §7 ("Hours 2.0"). Weekend days count toward paid/logged
 // (so weekend work lands in the bank) but are never bookable.
 import { weekDays, isWeekend } from "./week.js";
-import { loggedByCode, paidMinutes, dayStatus, dayKind, isLeave, sumValues, dayGapCode } from "./day.js";
+import { loggedByCode, paidMinutes, dayStatus, dayKind, isLeave, sumValues, dayGapCode, unassignedMinutes } from "./day.js";
 import { earnedByCode } from "./earned.js";
 import { addInto } from "./bank.js";
 
@@ -38,6 +38,7 @@ export function summarizeWeek(weekStart, worklog, settings, { todayISO, nowMin }
       paid: paidMinutes(day, opts),
       loggedByCode: logged,
       logged: sumValues(logged),
+      unassigned: unassignedMinutes(day, opts.nowMin),
       leave: !isWeekend(date) && isLeave(day),
       gapCodeId: dayGapCode(day),
     };
@@ -66,6 +67,8 @@ export function summarizeWeek(weekStart, worklog, settings, { todayISO, nowMin }
     pinnedGap,
     loggedByDay: Object.fromEntries(days.map((d) => [d.date, d.loggedByCode])),
     bookingDays: days.filter((d) => !d.weekend).map((d) => ({ date: d.date, bookable: !d.leave })),
+    // Days with work that has no code yet — assign before booking.
+    unassigned: days.filter((d) => d.unassigned > 0).map((d) => ({ date: d.date, minutes: d.unassigned })),
     incomplete: days.filter((d) => d.status === "incomplete").map((d) => d.date),
     open: days.filter((d) => d.status === "open").map((d) => d.date),
     dayMin,

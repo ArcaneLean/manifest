@@ -5,7 +5,7 @@ import { COLORS } from "../../theme/colors.js";
 import { dayLabel } from "../../lib/hours2/week.js";
 import { hasNotes } from "../../lib/hours2/day.js";
 import { Dot, timeInputStyle } from "./ui.jsx";
-import { codeLabel, codeColor, taskTitle } from "./codes.js";
+import { taskTitle, segmentLabel, segmentColor } from "./codes.js";
 
 export const noteInputStyle = { ...timeInputStyle, width: "100%", boxSizing: "border-box", padding: "6px 8px", fontSize: "12px" };
 
@@ -73,7 +73,7 @@ export function DayLog({ date, day, store }) {
             {seg.start}–{seg.end || "…"}
           </span>
           <span style={{ flex: 1, minWidth: 0 }}>
-            <span style={{ color: seg.codeId ? codeColor(seg.codeId, codes, projects) : COLORS.dim }}>{seg.codeId ? codeLabel(seg.codeId, codes, projects) : "break"}</span>
+            <span style={{ color: segmentColor(seg, codes, projects) }}>{segmentLabel(seg, codes, projects)}</span>
             {seg.codeId && taskTitle(seg.taskId, workTasks) && <span style={{ color: COLORS.dim }}> · {taskTitle(seg.taskId, workTasks)}</span>}
             {seg.note && <div style={{ color: COLORS.text, whiteSpace: "pre-wrap", wordBreak: "break-word" }}>{seg.note}</div>}
           </span>
@@ -100,7 +100,7 @@ export function WeekNotes({ days, store, onOpenDay }) {
             .filter((s) => s.note)
             .map((s, i) => (
               <div key={i} style={{ display: "flex", gap: "8px", alignItems: "baseline", fontSize: "11.5px", padding: "2px 0 2px 10px" }}>
-                <Dot color={s.codeId ? codeColor(s.codeId, codes, projects) : COLORS.dim} size={6} />
+                <Dot color={segmentColor(s, codes, projects)} size={6} />
                 <span style={{ color: COLORS.dim, flexShrink: 0 }}>{s.start}</span>
                 <span style={{ flex: 1, minWidth: 0, wordBreak: "break-word" }}>{s.note}</span>
               </div>
