@@ -5,8 +5,8 @@ import { useMemo, useState } from "react";
 import { Minus, Plus } from "lucide-react";
 import { COLORS } from "../../theme/colors.js";
 import { dayLabel, weekLabel } from "../../lib/hours2/week.js";
-import { earnedByCode } from "../../lib/hours2/earned.js";
-import { proposeBooking, validateBooking, bookedByCode, bookedByDay, setCell, UNIT_MIN } from "../../lib/hours2/booking.js";
+import { earnedForWeek, proposeWeekBooking } from "../../lib/hours2/summary.js";
+import { validateBooking, bookedByCode, bookedByDay, setCell, UNIT_MIN } from "../../lib/hours2/booking.js";
 import { addInto } from "../../lib/hours2/bank.js";
 import { ConfirmDialog } from "../../components/ConfirmDialog.jsx";
 import { Page, Header, Section, Dot, Badge, timeInputStyle, primaryBtnStyle, secondaryBtnStyle, linkStyle, disabledStyle, fmt, fmtSigned, signColor } from "./ui.jsx";
@@ -23,9 +23,9 @@ function hm(min) {
 }
 
 function modeResult(summary, before, gapMode) {
-  const res = earnedByCode(summary.loggedByCode, summary.paid, gapMode, summary.pinnedGap);
+  const res = earnedForWeek(summary, gapMode);
   if (res.error) return { error: res.error, gap: res.gap };
-  const lines = proposeBooking({ earned: res.earned, bank: before, days: summary.bookingDays, loggedByDay: summary.loggedByDay, dayMin: summary.dayMin });
+  const lines = proposeWeekBooking(summary, res.earned, before);
   const bankAfter = addInto(addInto({ ...before }, res.earned), bookedByCode(lines), -1);
   return { earned: res.earned, gap: res.gap, lines, bankAfter };
 }
@@ -102,6 +102,18 @@ export default function BookingView({ weekStart, store, now, back }) {
   const [logDate, setLogDate] = useState(null); // day whose log (+ notes) shows under the grid
   const [confirmUnbook, setConfirmUnbook] = useState(false);
 
+  // Leave days are booked on the leave code when one is set (a setting, so it
+  // sticks for later weeks); changing it re-proposes this week.
+  const leaveDays = summary.days.filter((d) => d.leave);
+  const changeLeaveCode = (leaveCodeId) => {
+    updateSettings({ leaveCodeId });
+    const next = weekInfo(weekStart, { ...store, settings: { ...settings, leaveCodeId } }, ctx).summary;
+    const gapMode = kind === "single" ? { kind: "single", codeId: singleCode } : { kind: "proportional" };
+    const r = modeResult(next, before, gapMode);
+    if (r.lines) setLines(r.lines);
+    setSelected(null);
+  };
+
   const use = (k) => {
     setKind(k);
     if (results[k].lines) setLines(results[k].lines);
@@ -167,7 +179,7 @@ export default function BookingView({ weekStart, store, now, back }) {
         right={confirmed ? <Badge color={info.stale ? COLORS.amber : COLORS.sage}>{info.stale ? "changed since booked" : "booked"}</Badge> : null}
       />
 
-      <Section label={`gap this week: ${fmtSigned(current.gap ?? proportional.gap)} (paid ${fmt(summary.paid)} − logged ${fmt(summary.logged)})`}>
+      <Section label={`gap this week: ${fmtSigned(current.gap ?? proportional.gap)} (paid ${fmt(summary.paid)}${summary.leave ? ` − leave ${fmt(summary.leave)}` : ""} − logged ${fmt(summary.logged)})`}>
         {Object.keys(summary.pinnedGap).length > 0 && (
           <div style={{ fontSize: "11.5px", color: COLORS.dim, marginBottom: "10px" }}>
             set per day:{" "}
@@ -198,6 +210,23 @@ export default function BookingView({ weekStart, store, now, back }) {
           </select>
         </ModeCard>
       </Section>
+
+      {leaveDays.length > 0 && (
+        <Section label={`leave this week: ${leaveDays.map((d) => dayLabel(d.date).split(" ")[0]).join(", ")}`}>
+          <select
+            value={settings.leaveCodeId || ""}
+            onChange={(e) => changeLeaveCode(e.target.value || null)}
+            style={{ ...timeInputStyle, width: "100%", padding: "5px 6px", fontSize: "12px" }}
+          >
+            <option value="">not booked (bookable drops {fmt(summary.dayMin)} per leave day)</option>
+            {pickableCodes(codes, projects).map((c) => (
+              <option key={c.id} value={c.id}>
+                book {fmt(summary.dayMin)} per leave day on {codeLabel(c.id, codes, projects)}
+              </option>
+            ))}
+          </select>
+        </Section>
+      )}
 
       <Section label="booking (tap a cell, then ± 30m · tap a day for its log)">
         <table style={{ width: "100%", borderCollapse: "separate", borderSpacing: "2px", tableLayout: "fixed" }}>

@@ -982,12 +982,15 @@ These came up in the process and were deliberately deferred — listed here so t
       a booked week is edited later, the week gets a "changed since booked" flag with an
       option to re-confirm, so the bank never silently shifts under a booking I've already
       entered at work.
-  - **Leave** (left open on purpose: whether leave also has to be *booked* is unknown, and the
-    design supports both): a day can be marked
-    `leave`. Either way it's **bank-neutral**. Without a leave code, bookable drops by 8h and
-    paid adds 0. With a leave code, the day is booked 8h to it and paid gets 8h. So this can be
-    decided later without affecting the bank. For now leave just reduces bookable, and
-    switching to a leave code later only changes the booking proposal.
+  - **Leave**: a day can be marked `leave`. Either way it's **bank-neutral**. Leave has to be
+    booked, so the booking screen has a **leave code** picker (shown when the week has leave
+    days; stored as `settings.leaveCodeId`, so it sticks for later weeks). With a leave code,
+    the week stays 40h bookable, each leave day pays 8h earned straight on the leave code
+    (outside the gap modes, so leave never takes a share of the gap), and the proposal books
+    that day as exactly 8h on the leave code (`proposeWeekBooking` in `summary.js`; the leave
+    code isn't proposed on other days, whatever its bank). Without one (the default), leave
+    just lowers bookable by 8h and pays 0, as before. Setting it on a week that's already
+    booked with leave in it flags that week "changed since booked" until it's re-confirmed.
   - **Drill-down flow** (replaces the current single log view):
     1. **Weeks** (app root): total bank on top (tap for the per-code breakdown), then one row
        per week, newest first: `wk 39 · 22–26 sep   bookable 40h · paid 41h30 · +1h30
@@ -1057,9 +1060,6 @@ These came up in the process and were deliberately deferred — listed here so t
     - **Stale weeks**: a confirmed week whose recomputed earned differs from its snapshot
       shows "changed since booked". Its bank column keeps using the snapshot, with a note
       showing the old vs new earned, until it's re-confirmed.
-  - **Still open**:
-    1. Leave: whether it also has to be booked. The design works either way (see above), so
-       it stays open until that's known.
 - **Hours notes (implemented)**: quick free-text notes while logging, so context no longer
   needs a Work task or a dedicated project. They exist mainly for **booking**: which code
   the hours are actually booked on is often decided after the fact, and the notes are what

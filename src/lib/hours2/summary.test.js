@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
-import { summarizeWeek, earnedForWeek, DEFAULT_SETTINGS } from "./summary.js";
+import { summarizeWeek, earnedForWeek, proposeWeekBooking, DEFAULT_SETTINGS } from "./summary.js";
+import { validateBooking, bookedByCode } from "./booking.js";
 import { weekLabel, weekStartOf, isoWeekNumber } from "./week.js";
 
 const seg = (start, end, codeId = "a") => ({ start, end, codeId });
@@ -59,6 +60,52 @@ describe("summarizeWeek", () => {
   it("earned sums to paid", () => {
     const { earned } = earnedForWeek(s, { kind: "proportional" });
     expect(Object.values(earned).reduce((a, b) => a + b, 0)).toBe(s.paid);
+  });
+});
+
+describe("booked leave (leave code set)", () => {
+  const full = (date, codeId = "a") => ({ date, segments: [seg("08:00", "12:00", codeId), seg("12:30", "16:30", codeId)] }); // 480
+  const worklog = {
+    "2026-09-21": full("2026-09-21"),
+    "2026-09-22": full("2026-09-22", "b"),
+    "2026-09-23": { date: "2026-09-23", officeIn: "08:00", officeOut: "17:30", segments: [seg("09:00", "17:00")] }, // paid 540, logged 480
+    "2026-09-24": full("2026-09-24"),
+    "2026-09-25": { date: "2026-09-25", dayOff: "leave", segments: [] },
+  };
+  const settings = { ...DEFAULT_SETTINGS, leaveCodeId: "leave" };
+  const w = summarizeWeek("2026-09-21", worklog, settings, { todayISO: "2026-09-28" });
+  const without = summarizeWeek("2026-09-21", worklog, DEFAULT_SETTINGS, { todayISO: "2026-09-28" });
+
+  it("keeps the full week bookable and pays the leave day", () => {
+    expect(w.bookable).toBe(2400);
+    expect(w.paid).toBe(without.paid + 480);
+    expect(w.diff).toBe(without.diff); // bank-neutral either way
+    expect(w.logged).toBe(without.logged);
+    expect(w.bookingDays.map((d) => d.bookable)).toEqual([true, true, true, true, true]);
+  });
+
+  it("earns the leave on the leave code, outside the gap", () => {
+    const { earned, gap } = earnedForWeek(w, { kind: "proportional" });
+    expect(gap).toBe(60);
+    expect(earned.leave).toBe(480);
+    expect(Object.values(earned).reduce((a, b) => a + b, 0)).toBe(w.paid);
+    const { earned: before } = earnedForWeek(without, { kind: "proportional" });
+    expect({ ...earned, leave: undefined }).toEqual({ ...before, leave: undefined });
+  });
+
+  it("proposes the leave day as a full day on the leave code", () => {
+    const { earned } = earnedForWeek(w, { kind: "single", codeId: "a" });
+    const lines = proposeWeekBooking(w, earned, { leave: 90, b: 60 });
+    expect(validateBooking(lines, w.bookingDays, { dayMin: w.dayMin })).toEqual([]);
+    expect(lines.filter((l) => l.date === "2026-09-25")).toEqual([{ date: "2026-09-25", codeId: "leave", minutes: 480 }]);
+    expect(bookedByCode(lines).leave).toBe(480);
+  });
+
+  it("without a leave code, leave stays out of the booking", () => {
+    const { earned } = earnedForWeek(without, { kind: "proportional" });
+    const lines = proposeWeekBooking(without, earned);
+    expect(validateBooking(lines, without.bookingDays, { dayMin: without.dayMin })).toEqual([]);
+    expect(lines.some((l) => l.date === "2026-09-25")).toBe(false);
   });
 });
 
