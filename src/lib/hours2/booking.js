@@ -1,12 +1,12 @@
 // Booking proposal + validation — see ARCHITECTURE.md §7 ("Hours 2.0").
 // Bookings are per workday per code, in quarter hours (BOOKING_UNIT_MIN),
 // 8h per bookable workday (0 on leave days), always summing to the week's
-// bookable hours. Logging and office times stay to the minute; only earned
-// and booked are rounded.
+// bookable hours. Logged, paid, earned and the bank stay to the minute; only
+// bookings are rounded, so the bank (earned − booked) holds each code's
+// leftover minutes until they add up to a quarter hour worth booking.
 import { apportion } from "./earned.js";
 
-// The booking grain: earned per code and every booked cell are whole
-// multiples of this.
+// The booking grain: every booked cell is a whole multiple of this.
 export const BOOKING_UNIT_MIN = 15;
 
 // Size of one ± step in the booking grid.
@@ -22,7 +22,8 @@ export function roundToStep(min, unit = BOOKING_UNIT_MIN) {
 // Target per code = max(0, earned + bank) — book what was earned plus what's
 // owed from earlier weeks — scaled to the bookable total and rounded to whole
 // units of `unit` minutes (largest remainder, so it sums exactly). Whatever
-// doesn't fit stays in the bank by itself, since the bank is earned − booked.
+// doesn't fit — including the minutes rounded off — stays in the bank by
+// itself, since the bank is earned − booked, and is part of next week's target.
 // Falls back to whole minutes when a workday isn't a whole number of units.
 export function proposeBooking({ earned, bank = {}, days, loggedByDay = {}, dayMin = 480, unit = BOOKING_UNIT_MIN }) {
   if (!unit || Math.round(dayMin) % unit !== 0) unit = 1;

@@ -2,9 +2,8 @@
 // status, and the bank. Thin glue over the pure lib/hours2 modules.
 import { summarizeWeek, earnedForWeek } from "../../lib/hours2/summary.js";
 import { weekStartOf, addWeeks, addDaysISO } from "../../lib/hours2/week.js";
-import { bankByCode, carryBefore, isConfirmed, isStale, countsForBank } from "../../lib/hours2/bank.js";
+import { bankByCode, isConfirmed, isStale, countsForBank } from "../../lib/hours2/bank.js";
 import { sumValues } from "../../lib/hours2/day.js";
-import { BOOKING_UNIT_MIN } from "../../lib/hours2/booking.js";
 import { toISO } from "../../lib/dateUtils.js";
 
 export function clockContext(now) {
@@ -17,14 +16,8 @@ export function weekInfo(weekStart, store, ctx) {
   const booking = bookings[weekStart] || null;
   const confirmed = isConfirmed(booking);
   const gapMode = confirmed ? booking.gapMode : settings.gapMode;
-  const carry = carryBefore(settings.opening, Object.values(bookings), { beforeWeekStart: weekStart });
-  const earnedRes = earnedForWeek(summary, gapMode, BOOKING_UNIT_MIN, carry);
-  // Bookings from before quarter-hour rounding stored earned to the minute
-  // (no `unitMin`): compare those against unrounded earned, so they aren't
-  // all flagged as changed.
-  const unitMin = confirmed ? booking.unitMin || 1 : null;
-  const earnedAtBookingGrain = confirmed && unitMin !== BOOKING_UNIT_MIN ? earnedForWeek(summary, gapMode, unitMin).earned : earnedRes.earned;
-  const stale = confirmed && isStale(booking, earnedAtBookingGrain);
+  const earnedRes = earnedForWeek(summary, gapMode);
+  const stale = confirmed && isStale(booking, earnedRes.earned);
   const currentWeek = weekStartOf(ctx.todayISO);
   const inBank = countsForBank(weekStart, settings.opening);
   let status;
@@ -32,7 +25,7 @@ export function weekInfo(weekStart, store, ctx) {
   else if (weekStart === currentWeek) status = "current";
   else if (weekStart > currentWeek) status = "future";
   else status = "unbooked";
-  return { weekStart, summary, booking, confirmed, gapMode, earnedRes, carry, stale, inBank, status, isCurrent: weekStart === currentWeek };
+  return { weekStart, summary, booking, confirmed, gapMode, earnedRes, stale, inBank, status, isCurrent: weekStart === currentWeek };
 }
 
 // Every week from the earliest one with any data (worklog, a booking, or
@@ -52,11 +45,6 @@ export function weeksToShow(store, ctx) {
 
 export function bankNow(store) {
   return bankByCode(store.settings.opening, Object.values(store.bookings));
-}
-
-// Rounding minutes not on any code yet — see bank.js `carryBefore`.
-export function carryNow(store) {
-  return carryBefore(store.settings.opening, Object.values(store.bookings));
 }
 
 export function bankBefore(store, weekStart) {

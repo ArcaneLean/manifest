@@ -142,8 +142,6 @@ interface WeekBooking {        // `bookings` store, keyed by weekStart (Monday I
   lines: { date: string; codeId: string; minutes: number }[]; // quarter hours (older bookings: whole minutes), 8h/workday
   gapMode: { kind: "proportional" } | { kind: "single"; codeId: string };
   earned: Record<string, number>; // codeId -> minutes, snapshot at confirm time
-  unitMin?: 15;                   // grain `earned` was rounded to; absent = to the minute (before quarter hours)
-  paid?: number;                  // exact paid minutes at confirm time; paid − Σ earned feeds the rounding carry
   confirmedAt: number;
 }
 
@@ -941,8 +939,8 @@ These came up in the process and were deliberately deferred — listed here so t
     - **Logged**: the sum of work segments, per booking code. It says *where* time went.
       On office days it's usually below paid, and that's fine.
     - **Booked**: what goes into the employer's system. **40h/week**, 8h per workday, in
-      **quarter hours**, per booking code (logging and office times stay to the minute;
-      only earned and booked are rounded). Weekends are never booked, but weekend work can be logged:
+      **quarter hours**, per booking code (logged, paid, earned and the bank stay to the
+      minute; only bookings are rounded, and the bank holds the leftover minutes). Weekends are never booked, but weekend work can be logged:
       it counts toward the week's paid and logged (and so lands in the bank). The week view
       lists a weekend day only when it has data or is today; the day view's arrows step
       through every day, and a weekend day has no leave toggle.
@@ -961,15 +959,7 @@ These came up in the process and were deliberately deferred — listed here so t
       as before. Leave days are skipped. Changing it on a booked week changes earned, so the
       week gets the "changed since booked" flag like any other edit.
 
-    Either way `Σ earned = paid`. Earned is then rounded to **15m per code** (largest
-    remainder), with a **running carry**: the week's total earned is `paid + carry` rounded
-    to the nearest 15m, where `carry = Σ over earlier confirmed weeks (paid − Σ earned)`
-    (from each booking's stored exact `paid`). So no minutes are lost over time, the carry
-    stays within ±7½m, and it lives on **no code**: every code's bank stays in whole
-    quarter hours instead of several codes each holding a few stray minutes. The bank
-    screen shows the carry under the total; the true total is `Σ per-code bank + carry`.
-    Re-confirming an earlier week can change the carry, so a later booked week may then
-    get the "changed since booked" flag. The booking screen shows **both results side by side**
+    Either way `Σ earned = paid`. The booking screen shows **both results side by side**
     (earned, proposed booking and bank-after per code) so the choice is made while seeing
     its effect. The chosen mode is stored with the booking, and the last-used mode and code
     become the default for next week.
@@ -982,7 +972,8 @@ These came up in the process and were deliberately deferred — listed here so t
   - **Booking flow**: the app proposes, I edit, then confirm, and only confirming banks it.
     - *Proposal*: target per code = `earned[code] + bank[code]`, i.e. try to book what was
       earned plus what's owed from earlier weeks. Scale to the week's bookable total, round to
-      quarter hours with largest remainder so it sums exactly, then pack into 8h per day, preferring days
+      quarter hours with largest remainder so it sums exactly (so each code's leftover
+      minutes stay in its bank and get booked once they add up), then pack into 8h per day, preferring days
       where that code was actually logged. Whatever doesn't fit (rounding, or a total that's
       over or under 40h) stays in that code's bank automatically.
     - *Edit*: a days × codes grid; the selected cell has ±15m steppers and takes a typed

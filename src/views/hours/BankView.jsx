@@ -4,7 +4,7 @@ import { COLORS } from "../../theme/colors.js";
 import { weekStartOf, weekLabel } from "../../lib/hours2/week.js";
 import { isConfirmed, countsForBank, weekDelta } from "../../lib/hours2/bank.js";
 import { Page, Header, Section, Row, Dot, timeInputStyle, primaryBtnStyle, secondaryBtnStyle, linkStyle, fmtSigned, signColor } from "./ui.jsx";
-import { bankNow, carryNow, sumValues, clockContext } from "./model.js";
+import { bankNow, sumValues, clockContext } from "./model.js";
 import { codeLabel, codeColor, pickableCodes, sortCodeIds, parseSignedDuration, formatSignedHHMM } from "./codes.js";
 
 function OpeningForm({ store, now, onDone }) {
@@ -62,7 +62,6 @@ export default function BankView({ store, now, go }) {
   const { settings, codes, projects, bookings } = store;
   const [editing, setEditing] = useState(!settings.opening);
   const bank = bankNow(store);
-  const carry = carryNow(store);
   const total = sumValues(bank);
   const ids = sortCodeIds(Object.keys(bank).filter((k) => bank[k] !== 0), codes, projects);
   const history = Object.values(bookings)
@@ -74,11 +73,6 @@ export default function BankView({ store, now, go }) {
       <Header title="~/hours/bank" sub="per booking code" />
       <Section label="total">
         <div style={{ fontSize: "26px", fontWeight: 600, color: signColor(total) }}>{fmtSigned(total)}</div>
-        {carry !== 0 && (
-          <div style={{ fontSize: "11px", color: COLORS.dim, marginTop: "6px" }}>
-            plus {fmtSigned(carry)} rounding carry — on no code yet, it goes into next week's earned
-          </div>
-        )}
       </Section>
       <Section label="per code">
         {ids.length === 0 && <div style={{ fontSize: "12px", color: COLORS.dim }}>// all codes at zero</div>}

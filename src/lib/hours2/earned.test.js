@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { apportion, earnedByCode, roundToUnit } from "./earned.js";
+import { apportion, earnedByCode } from "./earned.js";
 
 const sum = (m) => Object.values(m).reduce((s, v) => s + v, 0);
 
@@ -49,40 +49,5 @@ describe("earnedByCode", () => {
   });
   it("fully pinned gap needs no mode, even with nothing logged", () => {
     expect(earnedByCode({}, 480, { kind: "proportional" }, { a: 480 }).earned).toEqual({ a: 480 });
-  });
-});
-
-describe("roundToUnit", () => {
-  it("rounds each part to the unit, summing to the total rounded to the unit", () => {
-    const r = roundToUnit({ a: 1267, b: 633 }, 15);
-    expect(r).toEqual({ a: 1275, b: 630 });
-    expect(sum(r)).toBe(1905);
-  });
-  it("rounds the total half up and handles negatives", () => {
-    expect(sum(roundToUnit({ a: 7, b: 0 }, 15))).toBe(0);
-    expect(sum(roundToUnit({ a: 8, b: 0 }, 15))).toBe(15);
-    expect(roundToUnit({ a: -20, b: 500 }, 15)).toEqual({ a: -15, b: 495 });
-  });
-  it("is a no-op for unit 1", () => {
-    expect(roundToUnit({ a: 7 }, 1)).toEqual({ a: 7 });
-  });
-});
-
-describe("earnedByCode with a unit", () => {
-  it("rounds earned per code to quarter hours", () => {
-    const { earned, gap } = earnedByCode({ a: 1200, b: 600 }, 1900, { kind: "proportional" }, {}, { unit: 15 });
-    expect(gap).toBe(100);
-    expect(earned).toEqual({ a: 1275, b: 630 });
-    for (const v of Object.values(earned)) expect(v % 15).toBe(0);
-  });
-});
-
-describe("roundToUnit with a carry", () => {
-  it("adds the carry before rounding the total", () => {
-    // 1900 alone rounds to 1905; with −8 carried it's 1892 → 1890
-    expect(sum(roundToUnit({ a: 1267, b: 633 }, 15, -8))).toBe(1890);
-    // 1906 alone rounds to 1905; with +2 carried it's 1908 → 1905
-    expect(sum(roundToUnit({ a: 1270, b: 636 }, 15, 2))).toBe(1905);
-    expect(sum(roundToUnit({ a: 1270, b: 636 }, 15, 7))).toBe(1920);
   });
 });

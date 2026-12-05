@@ -33,23 +33,6 @@ export function bankByCode(opening, bookings, { beforeWeekStart } = {}) {
   return bank;
 }
 
-// The rounding carry: minutes paid but not (yet) earned on any code because
-// earned is rounded to quarter hours. Σ over confirmed weeks of (paid −
-// Σ earned), using each booking's stored exact `paid`; older bookings
-// without one were earned to the minute and carry nothing. It stays within
-// ± half a unit, since each week rounds (paid + carry) — so the true total
-// bank is Σ per-code bank + carry, with every code in whole quarter hours.
-export function carryBefore(opening, bookings, { beforeWeekStart } = {}) {
-  let carry = 0;
-  for (const b of bookings) {
-    if (!isConfirmed(b) || typeof b.paid !== "number") continue;
-    if (!countsForBank(b.weekStart, opening)) continue;
-    if (beforeWeekStart && b.weekStart >= beforeWeekStart) continue;
-    carry += b.paid - Object.values(b.earned || {}).reduce((s, v) => s + v, 0);
-  }
-  return carry;
-}
-
 export function weekDelta(booking) {
   return addInto(addInto({}, booking.earned || {}), bookedByCode(booking.lines || []), -1);
 }

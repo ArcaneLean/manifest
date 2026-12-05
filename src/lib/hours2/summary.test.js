@@ -56,18 +56,9 @@ describe("summarizeWeek", () => {
     expect(s.unassigned).toEqual([]);
   });
 
-  it("earned sums to paid (to the minute with unit 1)", () => {
-    const { earned } = earnedForWeek(s, { kind: "proportional" }, 1);
+  it("earned sums to paid", () => {
+    const { earned } = earnedForWeek(s, { kind: "proportional" });
     expect(Object.values(earned).reduce((a, b) => a + b, 0)).toBe(s.paid);
-  });
-
-  it("earned is rounded to quarter hours by default", () => {
-    const wl = { ...worklog, "2026-09-22": { date: "2026-09-22", segments: [seg("08:00", "12:07"), seg("12:30", "16:30", "b")] } };
-    const w = summarizeWeek("2026-09-21", wl, DEFAULT_SETTINGS, { todayISO: "2026-09-28" });
-    expect(w.paid).toBe(s.paid + 7);
-    const { earned } = earnedForWeek(w, { kind: "single", codeId: "a" });
-    for (const v of Object.values(earned)) expect(v % 15).toBe(0);
-    expect(Object.values(earned).reduce((a, b) => a + b, 0)).toBe(1500);
   });
 });
 

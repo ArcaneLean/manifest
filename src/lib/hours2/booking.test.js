@@ -20,6 +20,15 @@ describe("proposeBooking", () => {
     expect(validateBooking(lines, days)).toEqual([]);
   });
 
+  it("leaves rounded-off minutes in the bank and books them once they add up", () => {
+    // week 1: 1453 / 947 earned → booked 1455 / 945, bank a −2, b +2
+    const w1 = bookedByCode(proposeBooking({ earned: { a: 1453, b: 947 }, days }));
+    expect(w1).toEqual({ a: 1455, b: 945 });
+    // later: b has 8m banked → that's worth a quarter hour this week
+    const w2 = bookedByCode(proposeBooking({ earned: { a: 2392 }, bank: { b: 8 }, days }));
+    expect(w2).toEqual({ a: 2385, b: 15 });
+  });
+
   it("rounds logged-day preferences to quarter hours too", () => {
     const loggedByDay = { "2026-09-21": { a: 247, b: 233 } };
     const lines = proposeBooking({ earned: { a: 1200, b: 1200 }, days, loggedByDay });
