@@ -5,6 +5,7 @@ import { weekDays, isWeekend } from "./week.js";
 import { loggedByCode, paidMinutes, dayStatus, dayKind, isLeave, sumValues, dayGapCode, unassignedMinutes } from "./day.js";
 import { earnedByCode } from "./earned.js";
 import { addInto } from "./bank.js";
+import { BOOKING_UNIT_MIN } from "./booking.js";
 
 export const DEFAULT_SETTINGS = {
   id: "settings",
@@ -75,6 +76,7 @@ export function summarizeWeek(weekStart, worklog, settings, { todayISO, nowMin }
   };
 }
 
-export function earnedForWeek(summary, gapMode) {
-  return earnedByCode(summary.loggedByCode, summary.paid, gapMode, summary.pinnedGap);
+// `unit`: round earned per code to this many minutes (the booking grain).
+export function earnedForWeek(summary, gapMode, unit = BOOKING_UNIT_MIN) {
+  return earnedByCode(summary.loggedByCode, summary.paid, gapMode, summary.pinnedGap, { unit });
 }

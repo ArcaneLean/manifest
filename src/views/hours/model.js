@@ -4,6 +4,7 @@ import { summarizeWeek, earnedForWeek } from "../../lib/hours2/summary.js";
 import { weekStartOf, addWeeks, addDaysISO } from "../../lib/hours2/week.js";
 import { bankByCode, isConfirmed, isStale, countsForBank } from "../../lib/hours2/bank.js";
 import { sumValues } from "../../lib/hours2/day.js";
+import { BOOKING_UNIT_MIN } from "../../lib/hours2/booking.js";
 import { toISO } from "../../lib/dateUtils.js";
 
 export function clockContext(now) {
@@ -17,7 +18,12 @@ export function weekInfo(weekStart, store, ctx) {
   const confirmed = isConfirmed(booking);
   const gapMode = confirmed ? booking.gapMode : settings.gapMode;
   const earnedRes = earnedForWeek(summary, gapMode);
-  const stale = confirmed && isStale(booking, earnedRes.earned);
+  // Bookings from before quarter-hour rounding stored earned to the minute
+  // (no `unitMin`): compare those against unrounded earned, so they aren't
+  // all flagged as changed.
+  const unitMin = confirmed ? booking.unitMin || 1 : null;
+  const earnedAtBookingGrain = confirmed && unitMin !== BOOKING_UNIT_MIN ? earnedForWeek(summary, gapMode, unitMin).earned : earnedRes.earned;
+  const stale = confirmed && isStale(booking, earnedAtBookingGrain);
   const currentWeek = weekStartOf(ctx.todayISO);
   const inBank = countsForBank(weekStart, settings.opening);
   let status;

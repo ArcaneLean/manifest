@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { proposeBooking, validateBooking, bookedByCode, setCell } from "./booking.js";
+import { proposeBooking, validateBooking, bookedByCode, setCell, roundToStep } from "./booking.js";
 
 const week = ["2026-09-21", "2026-09-22", "2026-09-23", "2026-09-24", "2026-09-25"];
 const days = week.map((date) => ({ date, bookable: true }));
@@ -13,10 +13,32 @@ describe("proposeBooking", () => {
     for (const m of Object.values(byCode)) expect(Number.isInteger(m)).toBe(true);
   });
 
-  it("books to the minute instead of rounding to 30m", () => {
+  it("books in quarter hours, every cell a multiple of 15m", () => {
     const lines = proposeBooking({ earned: { a: 1453, b: 947 }, days });
-    expect(bookedByCode(lines)).toEqual({ a: 1453, b: 947 });
+    expect(bookedByCode(lines)).toEqual({ a: 1455, b: 945 });
+    for (const l of lines) expect(l.minutes % 15).toBe(0);
     expect(validateBooking(lines, days)).toEqual([]);
+  });
+
+  it("rounds logged-day preferences to quarter hours too", () => {
+    const loggedByDay = { "2026-09-21": { a: 247, b: 233 } };
+    const lines = proposeBooking({ earned: { a: 1200, b: 1200 }, days, loggedByDay });
+    for (const l of lines) expect(l.minutes % 15).toBe(0);
+    expect(lines.filter((l) => l.date === "2026-09-21")).toEqual([
+      { date: "2026-09-21", codeId: "a", minutes: 240 },
+      { date: "2026-09-21", codeId: "b", minutes: 240 },
+    ]);
+    expect(validateBooking(lines, days)).toEqual([]);
+  });
+
+  it("falls back to whole minutes when a workday isn't whole quarter hours", () => {
+    const lines = proposeBooking({ earned: { a: 1453, b: 947 }, days, dayMin: 487 });
+    expect(validateBooking(lines, days, { dayMin: 487 })).toEqual([]);
+  });
+
+  it("can still book to the minute with unit 1", () => {
+    const lines = proposeBooking({ earned: { a: 1453, b: 947 }, days, unit: 1 });
+    expect(bookedByCode(lines)).toEqual({ a: 1453, b: 947 });
   });
 
   it("adds the bank to the target so owed hours get booked", () => {
@@ -58,5 +80,13 @@ describe("validateBooking", () => {
     expect(validateBooking(lines, days)).toEqual([]);
     lines = setCell(lines, "2026-09-21", "b", 12.5);
     expect(validateBooking(lines, days).length).toBe(2);
+  });
+});
+
+describe("roundToStep", () => {
+  it("snaps to the nearest quarter hour", () => {
+    expect(roundToStep(463)).toBe(465);
+    expect(roundToStep(457)).toBe(450);
+    expect(roundToStep(0)).toBe(0);
   });
 });
