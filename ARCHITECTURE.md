@@ -139,7 +139,7 @@ interface BookingCode {        // `bookingcodes` store
 
 interface WeekBooking {        // `bookings` store, keyed by weekStart (Monday ISO)
   weekStart: string;
-  lines: { date: string; codeId: string; minutes: number }[]; // whole minutes, 8h/workday
+  lines: { date: string; codeId: string; minutes: number }[]; // quarter hours (older bookings: whole minutes), 8h/workday
   gapMode: { kind: "proportional" } | { kind: "single"; codeId: string };
   earned: Record<string, number>; // codeId -> minutes, snapshot at confirm time
   confirmedAt: number;
@@ -938,8 +938,9 @@ These came up in the process and were deliberately deferred — listed here so t
         formula with no extra mode or flag.
     - **Logged**: the sum of work segments, per booking code. It says *where* time went.
       On office days it's usually below paid, and that's fine.
-    - **Booked**: what goes into the employer's system. **40h/week**, 8h per workday, to the
-      minute, per booking code. Weekends are never booked, but weekend work can be logged:
+    - **Booked**: what goes into the employer's system. **40h/week**, 8h per workday, in
+      **quarter hours**, per booking code (logged, paid, earned and the bank stay to the
+      minute; only bookings are rounded, and the bank holds the leftover minutes). Weekends are never booked, but weekend work can be logged:
       it counts toward the week's paid and logged (and so lands in the bank). The week view
       lists a weekend day only when it has data or is today; the day view's arrows step
       through every day, and a weekend day has no leave toggle.
@@ -971,11 +972,12 @@ These came up in the process and were deliberately deferred — listed here so t
   - **Booking flow**: the app proposes, I edit, then confirm, and only confirming banks it.
     - *Proposal*: target per code = `earned[code] + bank[code]`, i.e. try to book what was
       earned plus what's owed from earlier weeks. Scale to the week's bookable total, round to
-      whole minutes with largest remainder so it sums exactly, then pack into 8h per day, preferring days
+      quarter hours with largest remainder so it sums exactly (so each code's leftover
+      minutes stay in its bank and get booked once they add up), then pack into 8h per day, preferring days
       where that code was actually logged. Whatever doesn't fit (rounding, or a total that's
       over or under 40h) stays in that code's bank automatically.
-    - *Edit*: a days × codes grid; the selected cell has ±30m steppers and takes a typed
-      value to the minute (`7:43`, `463m`, `7h43`, `7.5`). Each day must total 8h (0 on a leave
+    - *Edit*: a days × codes grid; the selected cell has ±15m steppers and takes a typed
+      value (`7:45`, `465m`, `7h45`, `7.75`), snapped to the nearest 15m. Each day must total 8h (0 on a leave
       day), and the week must total the bookable hours. The resulting per-code bank change is
       shown live.
     - *Confirm*: stores the lines, the gap mode, and the `earned` snapshot the bank math

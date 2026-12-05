@@ -1,12 +1,12 @@
-// Booking a week — both gap modes side by side, a days × codes grid booked to
-// the minute (± 30m steppers or a typed value), and confirm (which is what moves the week into the bank). See
+// Booking a week — both gap modes side by side, a days × codes grid booked in
+// quarter hours (± 15m steppers or a typed value, snapped to 15m), and confirm (which is what moves the week into the bank). See
 // ARCHITECTURE.md §7 ("Hours 2.0").
 import { useMemo, useState } from "react";
 import { Minus, Plus } from "lucide-react";
 import { COLORS } from "../../theme/colors.js";
 import { dayLabel, weekLabel } from "../../lib/hours2/week.js";
 import { earnedByCode } from "../../lib/hours2/earned.js";
-import { proposeBooking, validateBooking, bookedByCode, bookedByDay, setCell, STEP_MIN } from "../../lib/hours2/booking.js";
+import { proposeBooking, validateBooking, bookedByCode, bookedByDay, setCell, STEP_MIN, roundToStep } from "../../lib/hours2/booking.js";
 import { addInto } from "../../lib/hours2/bank.js";
 import { ConfirmDialog } from "../../components/ConfirmDialog.jsx";
 import { Page, Header, Section, Dot, Badge, timeInputStyle, primaryBtnStyle, secondaryBtnStyle, linkStyle, disabledStyle, fmt, fmtSigned, signColor } from "./ui.jsx";
@@ -137,11 +137,12 @@ export default function BookingView({ weekStart, store, now, back }) {
     });
     setDraft(null);
   };
-  // Commits a typed value ("7:43", "463m", "7h43", "7.5"); bad input is dropped.
+  // Commits a typed value ("7:45", "465m", "7h45", "7.75"), snapped to the
+  // nearest 15m; bad input is dropped.
   const commitDraft = () => {
     if (!selected || draft === null) return;
     const min = parseSignedDuration(draft);
-    if (min !== null && min >= 0) setLines((prev) => setCell(prev, selected.date, selected.codeId, min));
+    if (min !== null && min >= 0) setLines((prev) => setCell(prev, selected.date, selected.codeId, roundToStep(min)));
     setDraft(null);
   };
   const fillDay = () => {
@@ -212,7 +213,7 @@ export default function BookingView({ weekStart, store, now, back }) {
         </ModeCard>
       </Section>
 
-      <Section label="booking (tap a cell, then ± 30m or type a time · tap a day for its log)">
+      <Section label="booking (tap a cell, then ± 15m or type a time · tap a day for its log)">
         <table style={{ width: "100%", borderCollapse: "separate", borderSpacing: "2px", tableLayout: "fixed" }}>
           <thead>
             <tr style={{ fontSize: "10.5px", color: COLORS.dim }}>
@@ -295,7 +296,7 @@ export default function BookingView({ weekStart, store, now, back }) {
                   }
                 }}
                 inputMode="decimal"
-                aria-label="booked time, e.g. 7:43"
+                aria-label="booked time, e.g. 7:45"
                 style={{ ...timeInputStyle, fontSize: "13px", fontWeight: 600, width: "56px", padding: "5px 4px", textAlign: "center", borderColor: draft !== null && (parseSignedDuration(draft) ?? -1) < 0 ? COLORS.amber : COLORS.border }}
               />
               <button onClick={() => step(STEP_MIN)} style={{ ...secondaryBtnStyle, padding: "6px 8px", display: "flex" }} aria-label={`plus ${STEP_MIN} minutes`}>
