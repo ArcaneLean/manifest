@@ -1,17 +1,17 @@
-// Booking a week — both gap modes side by side, a days × codes grid in 30m
-// steps, and confirm (which is what moves the week into the bank). See
+// Booking a week — both gap modes side by side, a days × codes grid booked to
+// the minute (± 30m steppers or a typed value), and confirm (which is what moves the week into the bank). See
 // ARCHITECTURE.md §7 ("Hours 2.0").
 import { useMemo, useState } from "react";
 import { Minus, Plus } from "lucide-react";
 import { COLORS } from "../../theme/colors.js";
 import { dayLabel, weekLabel } from "../../lib/hours2/week.js";
 import { earnedByCode } from "../../lib/hours2/earned.js";
-import { proposeBooking, validateBooking, bookedByCode, bookedByDay, setCell, UNIT_MIN } from "../../lib/hours2/booking.js";
+import { proposeBooking, validateBooking, bookedByCode, bookedByDay, setCell, STEP_MIN } from "../../lib/hours2/booking.js";
 import { addInto } from "../../lib/hours2/bank.js";
 import { ConfirmDialog } from "../../components/ConfirmDialog.jsx";
 import { Page, Header, Section, Dot, Badge, timeInputStyle, primaryBtnStyle, secondaryBtnStyle, linkStyle, disabledStyle, fmt, fmtSigned, signColor } from "./ui.jsx";
 import { weekInfo, bankBefore, clockContext } from "./model.js";
-import { codeLabel, codeColor, pickableCodes, sortCodeIds } from "./codes.js";
+import { codeLabel, codeColor, pickableCodes, sortCodeIds, parseSignedDuration } from "./codes.js";
 import { hasNotes } from "../../lib/hours2/day.js";
 import { DayLog } from "./notes.jsx";
 
@@ -101,6 +101,7 @@ export default function BookingView({ weekStart, store, now, back }) {
   const [selected, setSelected] = useState(null); // { date, codeId }
   const [logDate, setLogDate] = useState(null); // day whose log (+ notes) shows under the grid
   const [confirmUnbook, setConfirmUnbook] = useState(false);
+  const [draft, setDraft] = useState(null); // text being typed into the selected cell, null = not editing
 
   const use = (k) => {
     setKind(k);
@@ -129,13 +130,25 @@ export default function BookingView({ weekStart, store, now, back }) {
 
   const step = (delta) => {
     if (!selected) return;
-    const next = Math.max(0, cellMin(selected.date, selected.codeId) + delta);
-    setLines((prev) => setCell(prev, selected.date, selected.codeId, next));
+    // Reads from prev so a value typed just before (committed on blur) is stepped from.
+    setLines((prev) => {
+      const cur = prev.find((l) => l.date === selected.date && l.codeId === selected.codeId)?.minutes || 0;
+      return setCell(prev, selected.date, selected.codeId, Math.max(0, cur + delta));
+    });
+    setDraft(null);
+  };
+  // Commits a typed value ("7:43", "463m", "7h43", "7.5"); bad input is dropped.
+  const commitDraft = () => {
+    if (!selected || draft === null) return;
+    const min = parseSignedDuration(draft);
+    if (min !== null && min >= 0) setLines((prev) => setCell(prev, selected.date, selected.codeId, min));
+    setDraft(null);
   };
   const fillDay = () => {
     if (!selected) return;
     const room = summary.dayMin - (perDay[selected.date] || 0);
     if (room > 0) setLines((prev) => setCell(prev, selected.date, selected.codeId, cellMin(selected.date, selected.codeId) + room));
+    setDraft(null);
   };
 
   const confirm = () => {
@@ -199,7 +212,7 @@ export default function BookingView({ weekStart, store, now, back }) {
         </ModeCard>
       </Section>
 
-      <Section label="booking (tap a cell, then ± 30m · tap a day for its log)">
+      <Section label="booking (tap a cell, then ± 30m or type a time · tap a day for its log)">
         <table style={{ width: "100%", borderCollapse: "separate", borderSpacing: "2px", tableLayout: "fixed" }}>
           <thead>
             <tr style={{ fontSize: "10.5px", color: COLORS.dim }}>
@@ -229,6 +242,7 @@ export default function BookingView({ weekStart, store, now, back }) {
                     <td key={d.date} onClick={() => {
                         if (!d.bookable) return;
                         setSelected({ date: d.date, codeId: id });
+                        setDraft(null);
                         setLogDate(d.date);
                       }} style={cellStyle(active, d.bookable)}>
                       {d.bookable ? hm(cellMin(d.date, id)) : "—"}
@@ -262,11 +276,29 @@ export default function BookingView({ weekStart, store, now, back }) {
               <span style={{ fontSize: "11.5px", color: COLORS.dim, flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                 {dayLabel(selected.date)} · {codeLabel(selected.codeId, codes, projects)}
               </span>
-              <button onClick={() => step(-UNIT_MIN)} style={{ ...secondaryBtnStyle, padding: "6px 8px", display: "flex" }} aria-label="minus 30 minutes">
+              <button onClick={() => step(-STEP_MIN)} style={{ ...secondaryBtnStyle, padding: "6px 8px", display: "flex" }} aria-label={`minus ${STEP_MIN} minutes`}>
                 <Minus size={14} />
               </button>
-              <span style={{ fontSize: "13px", fontWeight: 600, width: "40px", textAlign: "center" }}>{cellMin(selected.date, selected.codeId) ? hm(cellMin(selected.date, selected.codeId)) : "0"}</span>
-              <button onClick={() => step(UNIT_MIN)} style={{ ...secondaryBtnStyle, padding: "6px 8px", display: "flex" }} aria-label="plus 30 minutes">
+              <input
+                value={draft ?? (cellMin(selected.date, selected.codeId) ? hm(cellMin(selected.date, selected.codeId)) : "0")}
+                onFocus={(e) => {
+                  setDraft(e.target.value);
+                  e.target.select();
+                }}
+                onChange={(e) => setDraft(e.target.value)}
+                onBlur={commitDraft}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") e.target.blur();
+                  if (e.key === "Escape") {
+                    setDraft(null);
+                    e.target.blur();
+                  }
+                }}
+                inputMode="decimal"
+                aria-label="booked time, e.g. 7:43"
+                style={{ ...timeInputStyle, fontSize: "13px", fontWeight: 600, width: "56px", padding: "5px 4px", textAlign: "center", borderColor: draft !== null && (parseSignedDuration(draft) ?? -1) < 0 ? COLORS.amber : COLORS.border }}
+              />
+              <button onClick={() => step(STEP_MIN)} style={{ ...secondaryBtnStyle, padding: "6px 8px", display: "flex" }} aria-label={`plus ${STEP_MIN} minutes`}>
                 <Plus size={14} />
               </button>
               <span onClick={fillDay} style={linkStyle}>

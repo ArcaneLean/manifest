@@ -5,12 +5,18 @@ const week = ["2026-09-21", "2026-09-22", "2026-09-23", "2026-09-24", "2026-09-2
 const days = week.map((date) => ({ date, bookable: true }));
 
 describe("proposeBooking", () => {
-  it("books exactly 40h in 30m steps, 8h per day", () => {
+  it("books exactly 40h in whole minutes, 8h per day", () => {
     const lines = proposeBooking({ earned: { a: 1500, b: 700, c: 245 }, days });
     expect(validateBooking(lines, days)).toEqual([]);
     const byCode = bookedByCode(lines);
     expect(Object.values(byCode).reduce((s, v) => s + v, 0)).toBe(2400);
-    for (const m of Object.values(byCode)) expect(m % 30).toBe(0);
+    for (const m of Object.values(byCode)) expect(Number.isInteger(m)).toBe(true);
+  });
+
+  it("books to the minute instead of rounding to 30m", () => {
+    const lines = proposeBooking({ earned: { a: 1453, b: 947 }, days });
+    expect(bookedByCode(lines)).toEqual({ a: 1453, b: 947 });
+    expect(validateBooking(lines, days)).toEqual([]);
   });
 
   it("adds the bank to the target so owed hours get booked", () => {
@@ -43,11 +49,14 @@ describe("proposeBooking", () => {
 });
 
 describe("validateBooking", () => {
-  it("reports short days and odd steps", () => {
+  it("reports short days and non-whole minutes, but accepts any minute", () => {
     let lines = proposeBooking({ earned: { a: 2400 }, days });
     lines = setCell(lines, "2026-09-21", "a", 450);
     expect(validateBooking(lines, days).length).toBe(1);
-    lines = setCell(lines, "2026-09-21", "a", 465);
+    lines = setCell(lines, "2026-09-21", "a", 467);
+    lines = setCell(lines, "2026-09-21", "b", 13);
+    expect(validateBooking(lines, days)).toEqual([]);
+    lines = setCell(lines, "2026-09-21", "b", 12.5);
     expect(validateBooking(lines, days).length).toBe(2);
   });
 });
