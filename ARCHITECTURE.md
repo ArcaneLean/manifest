@@ -143,6 +143,7 @@ interface WeekBooking {        // `bookings` store, keyed by weekStart (Monday I
   gapMode: { kind: "proportional" } | { kind: "single"; codeId: string };
   earned: Record<string, number>; // codeId -> minutes, snapshot at confirm time
   unitMin?: 15;                   // grain `earned` was rounded to; absent = to the minute (before quarter hours)
+  paid?: number;                  // exact paid minutes at confirm time; paid − Σ earned feeds the rounding carry
   confirmedAt: number;
 }
 
@@ -961,8 +962,14 @@ These came up in the process and were deliberately deferred — listed here so t
       week gets the "changed since booked" flag like any other edit.
 
     Either way `Σ earned = paid`. Earned is then rounded to **15m per code** (largest
-    remainder), so `Σ earned = paid` rounded to the nearest 15m; the few minutes rounded off
-    are dropped, not banked. The booking screen shows **both results side by side**
+    remainder), with a **running carry**: the week's total earned is `paid + carry` rounded
+    to the nearest 15m, where `carry = Σ over earlier confirmed weeks (paid − Σ earned)`
+    (from each booking's stored exact `paid`). So no minutes are lost over time, the carry
+    stays within ±7½m, and it lives on **no code**: every code's bank stays in whole
+    quarter hours instead of several codes each holding a few stray minutes. The bank
+    screen shows the carry under the total; the true total is `Σ per-code bank + carry`.
+    Re-confirming an earlier week can change the carry, so a later booked week may then
+    get the "changed since booked" flag. The booking screen shows **both results side by side**
     (earned, proposed booking and bank-after per code) so the choice is made while seeing
     its effect. The chosen mode is stored with the booking, and the last-used mode and code
     become the default for next week.

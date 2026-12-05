@@ -76,3 +76,13 @@ describe("earnedByCode with a unit", () => {
     for (const v of Object.values(earned)) expect(v % 15).toBe(0);
   });
 });
+
+describe("roundToUnit with a carry", () => {
+  it("adds the carry before rounding the total", () => {
+    // 1900 alone rounds to 1905; with −8 carried it's 1892 → 1890
+    expect(sum(roundToUnit({ a: 1267, b: 633 }, 15, -8))).toBe(1890);
+    // 1906 alone rounds to 1905; with +2 carried it's 1908 → 1905
+    expect(sum(roundToUnit({ a: 1270, b: 636 }, 15, 2))).toBe(1905);
+    expect(sum(roundToUnit({ a: 1270, b: 636 }, 15, 7))).toBe(1920);
+  });
+});

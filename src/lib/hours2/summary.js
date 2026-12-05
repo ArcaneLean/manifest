@@ -76,7 +76,8 @@ export function summarizeWeek(weekStart, worklog, settings, { todayISO, nowMin }
   };
 }
 
-// `unit`: round earned per code to this many minutes (the booking grain).
-export function earnedForWeek(summary, gapMode, unit = BOOKING_UNIT_MIN) {
-  return earnedByCode(summary.loggedByCode, summary.paid, gapMode, summary.pinnedGap, { unit });
+// `unit`: round earned per code to this many minutes (the booking grain);
+// `carry`: rounding left over from earlier weeks (bank.js `carryBefore`).
+export function earnedForWeek(summary, gapMode, unit = BOOKING_UNIT_MIN, carry = 0) {
+  return earnedByCode(summary.loggedByCode, summary.paid, gapMode, summary.pinnedGap, { unit, carry });
 }

@@ -6,7 +6,10 @@
 //   { kind: "single", codeId }         — all of it on one chosen code
 // Either way Σ earned = paid exactly (whole minutes) — or, with `unit` (the
 // booking grain, 15m), every code is rounded to whole units with Σ earned =
-// paid rounded to the nearest unit.
+// (paid + carry) rounded to the nearest unit. `carry` is what earlier weeks'
+// rounding left over (see bank.js `carryBefore`), so over the weeks nothing
+// is lost, and the leftover is one small number instead of a few minutes
+// sitting on several codes' banks.
 // `pinned` ({ codeId: minutes }) is gap already assigned per day — a day can
 // send its own unlogged time to a chosen code (`WorkDay.gapCodeId`). That part
 // goes straight to its code; only the rest of the gap follows the week's mode.
@@ -37,10 +40,13 @@ export function apportion(weights, total) {
 }
 
 // Rounds every value of `map` to a multiple of `unit` with largest-remainder
-// rounding, so the parts sum to Σ map rounded to the nearest unit (half up).
-export function roundToUnit(map, unit) {
+// rounding, so the parts sum to (Σ map + carry) rounded to the nearest unit
+// (half up). A carry just shifts how many codes round up; those closest to
+// the next unit go first.
+export function roundToUnit(map, unit, carry = 0) {
   if (!unit || unit === 1) return { ...map };
   const keys = Object.keys(map);
+  if (keys.length === 0) return {};
   const out = {};
   const fracs = [];
   let assigned = 0;
@@ -53,16 +59,18 @@ export function roundToUnit(map, unit) {
     total += map[k];
     fracs.push([k, exact - fl]);
   }
-  let rest = Math.floor(total / unit + 0.5) - assigned; // 0..keys.length
+  let rest = Math.floor((total + carry) / unit + 0.5) - assigned;
   fracs.sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1));
   for (let i = 0; rest > 0; i++, rest--) out[fracs[i % fracs.length][0]] += 1;
+  // Only below 0 if |carry| > unit / 2, which carryBefore never gives.
+  for (let i = 0; rest < 0; i++, rest++) out[fracs[fracs.length - 1 - (i % fracs.length)][0]] -= 1;
   for (const k of keys) out[k] = out[k] * unit || 0; // `|| 0` avoids -0
   return out;
 }
 
-export function earnedByCode(logged, paid, gapMode, pinned = {}, { unit = 1 } = {}) {
+export function earnedByCode(logged, paid, gapMode, pinned = {}, { unit = 1, carry = 0 } = {}) {
   const res = earnedExact(logged, paid, gapMode, pinned);
-  return res.earned ? { ...res, earned: roundToUnit(res.earned, unit) } : res;
+  return res.earned ? { ...res, earned: roundToUnit(res.earned, unit, carry) } : res;
 }
 
 function earnedExact(logged, paid, gapMode, pinned) {

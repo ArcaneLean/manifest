@@ -22,8 +22,8 @@ function hm(min) {
   return m ? `${h}:${String(m).padStart(2, "0")}` : `${h}`;
 }
 
-function modeResult(summary, before, gapMode) {
-  const res = earnedForWeek(summary, gapMode, BOOKING_UNIT_MIN);
+function modeResult(summary, before, gapMode, carry) {
+  const res = earnedForWeek(summary, gapMode, BOOKING_UNIT_MIN, carry);
   if (res.error) return { error: res.error, gap: res.gap };
   const lines = proposeBooking({ earned: res.earned, bank: before, days: summary.bookingDays, loggedByDay: summary.loggedByDay, dayMin: summary.dayMin });
   const bankAfter = addInto(addInto({ ...before }, res.earned), bookedByCode(lines), -1);
@@ -81,7 +81,7 @@ export default function BookingView({ weekStart, store, now, back }) {
   const { codes, projects, settings, saveBooking, removeBooking, updateSettings, worklog } = store;
   const ctx = clockContext(now);
   const info = weekInfo(weekStart, store, ctx);
-  const { summary, booking, confirmed } = info;
+  const { summary, booking, confirmed, carry } = info;
   const before = bankBefore(store, weekStart);
 
   const firstLogged = sortCodeIds(Object.keys(summary.loggedByCode), codes, projects)[0];
@@ -91,8 +91,8 @@ export default function BookingView({ weekStart, store, now, back }) {
   const initialKind = (booking?.gapMode || settings.gapMode || { kind: "proportional" }).kind;
   const [kind, setKind] = useState(initialKind);
 
-  const proportional = modeResult(summary, before, { kind: "proportional" });
-  const single = modeResult(summary, before, { kind: "single", codeId: singleCode });
+  const proportional = modeResult(summary, before, { kind: "proportional" }, carry);
+  const single = modeResult(summary, before, { kind: "single", codeId: singleCode }, carry);
   const results = { proportional, single };
   const current = results[kind];
 
@@ -155,7 +155,7 @@ export default function BookingView({ weekStart, store, now, back }) {
   const confirm = () => {
     if (errors.length) return;
     const gapMode = kind === "single" ? { kind: "single", codeId: singleCode } : { kind: "proportional" };
-    saveBooking({ weekStart, lines, gapMode, earned: current.earned, unitMin: BOOKING_UNIT_MIN, confirmedAt: Date.now() });
+    saveBooking({ weekStart, lines, gapMode, earned: current.earned, unitMin: BOOKING_UNIT_MIN, paid: summary.paid, confirmedAt: Date.now() });
     updateSettings({ gapMode });
     back();
   };
@@ -181,7 +181,7 @@ export default function BookingView({ weekStart, store, now, back }) {
         right={confirmed ? <Badge color={info.stale ? COLORS.amber : COLORS.sage}>{info.stale ? "changed since booked" : "booked"}</Badge> : null}
       />
 
-      <Section label={`gap this week: ${fmtSigned(current.gap ?? proportional.gap)} (paid ${fmt(summary.paid)} − logged ${fmt(summary.logged)}) · earned rounded to 15m`}>
+      <Section label={`gap this week: ${fmtSigned(current.gap ?? proportional.gap)} (paid ${fmt(summary.paid)} − logged ${fmt(summary.logged)}) · earned rounded to 15m${carry ? `, incl. ${fmtSigned(carry)} carried over` : ""}`}>
         {Object.keys(summary.pinnedGap).length > 0 && (
           <div style={{ fontSize: "11.5px", color: COLORS.dim, marginBottom: "10px" }}>
             set per day:{" "}
@@ -198,7 +198,7 @@ export default function BookingView({ weekStart, store, now, back }) {
             onChange={(e) => {
               setSingleCode(e.target.value);
               if (kind === "single") {
-                const r = modeResult(summary, before, { kind: "single", codeId: e.target.value });
+                const r = modeResult(summary, before, { kind: "single", codeId: e.target.value }, carry);
                 if (r.lines) setLines(r.lines);
               }
             }}
