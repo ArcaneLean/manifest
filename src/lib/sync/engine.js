@@ -32,9 +32,10 @@ async function syncOnce({ remote, local, domains, rootReadme, todayISO, force })
 
   // Safety net: "the repo wins" would turn an emptied or renamed data
   // folder into deleting every local record. Refuse instead.
+  const isData = (d, p) => !!(d.storeForPath(p) || d.legacy?.storeForPath(p));
   for (const d of domains) {
-    const hadData = Object.entries(stored).some(([p, s]) => d.storeForPath(p) && Object.keys(s.base || {}).length);
-    if (hadData && !tree.some((t) => d.storeForPath(t.path))) {
+    const hadData = Object.entries(stored).some(([p, s]) => isData(d, p) && Object.keys(s.base || {}).length);
+    if (hadData && !tree.some((t) => isData(d, t.path))) {
       throw new SyncError(
         "missing",
         `no ${d.label} data in ${d.dir}/ on the project any more — sync stopped so nothing is deleted here. Switch ${d.label} off and on again on the sync screen to upload this device's copy.`
@@ -85,7 +86,69 @@ async function syncOnce({ remote, local, domains, rootReadme, todayISO, force })
     if (!t || t.blobId !== (await gitBlobId(text))) actions.push({ action: t ? "update" : "create", path, content: text });
   };
 
+  const migrateLegacy = async (d) => {
+    const old = d.legacy;
+    const paths = tree.map((t) => t.path).filter((p) => old.storeForPath(p) && !d.storeForPath(p));
+    if (!paths.length) return;
+    const oldLocal = old.recordsToFiles(localStores);
+    // Old records refer to records of the domain's other stores (days to
+    // codes): check them against this device's and the project's, since a
+    // fresh device has none yet. The main pass below checks them again
+    // against what the round ends with.
+    const known = { ...localStores };
+    for (const store of d.storeNames.filter((n) => !old.stores[n])) {
+      const fromRemote = [];
+      for (const p of tree.map((t) => t.path).filter((p) => d.storeForPath(p) === store)) {
+        const got = await fetchFile(p);
+        try {
+          fromRemote.push(...Object.values(got.text !== undefined ? d.decode(p, parseFile(got.text, p)) : got.obj));
+        } catch {
+          // Reported by the main pass.
+        }
+      }
+      known[store] = [...(localStores[store] || []), ...fromRemote];
+    }
+    let clean = true;
+    const lastCommit = {};
+    for (const path of paths.sort((a, b) => old.rank(old.storeForPath(a)) - old.rank(old.storeForPath(b)) || a.localeCompare(b))) {
+      const store = old.storeForPath(path);
+      const got = await fetchFile(path);
+      lastCommit[path] = got.meta?.lastCommitId;
+      let remoteObj = got.obj;
+      if (got.text !== undefined) {
+        try {
+          remoteObj = parseFile(got.text, path);
+        } catch (e) {
+          invalid.push({ domain: d.id, path, key: null, error: `${e.message} — kept until fixed` });
+          clean = false;
+          continue;
+        }
+      }
+      const localObj = oldLocal[path] || {};
+      const r = mergeFile({ base: stored[path]?.base || {}, local: localObj, remote: remoteObj, validate: d.validatorFor(store, known) });
+      for (const v of r.invalid) invalid.push({ domain: d.id, store, path, ...v, error: `${v.error} — old file kept until fixed` });
+      if (r.invalid.length) clean = false;
+      for (const c of r.conflicts) conflicts.push({ domain: d.id, store, path, ...c });
+      const key = d.stores[store].key;
+      for (const c of r.toLocal) {
+        changes.push({ store, key: c.key, value: c.value, expected: localObj[c.key] });
+        // The rest of the round sees the pulled version as this device's.
+        const list = (localStores[store] ||= []);
+        const i = list.findIndex((x) => String(x[key]) === c.key);
+        if (c.value === undefined) i >= 0 && list.splice(i, 1);
+        else if (i >= 0) list[i] = c.value;
+        else list.push(c.value);
+      }
+    }
+    // Only delete the old files once nothing in them is left behind.
+    if (clean) for (const path of paths) actions.push({ action: "delete", path, lastCommitId: lastCommit[path] || undefined });
+  };
+
   for (const d of domains) {
+    // A domain whose file layout changed: first pull what's still in the old
+    // files (three-way, like any round), then write everything in the new
+    // layout and delete the old files in the same commit.
+    if (d.legacy) await migrateLegacy(d);
     const localFiles = d.recordsToFiles(localStores);
     const dataPaths = [
       ...new Set([...Object.keys(localFiles), ...Object.keys(stored).filter(d.storeForPath), ...tree.map((t) => t.path).filter(d.storeForPath)]),
@@ -98,7 +161,7 @@ async function syncOnce({ remote, local, domains, rootReadme, todayISO, force })
       let remoteObj = got.obj;
       if (got.text !== undefined) {
         try {
-          remoteObj = parseFile(got.text, path);
+          remoteObj = d.decode(path, parseFile(got.text, path));
         } catch (e) {
           // A broken file is left alone entirely: not pulled, not pushed over.
           invalid.push({ domain: d.id, path, key: null, error: e.message });
@@ -117,8 +180,11 @@ async function syncOnce({ remote, local, domains, rootReadme, todayISO, force })
 
       const exists = !!inTree[path];
       let written = null;
-      if ((exists || Object.keys(r.nextRemote).length) && !sameRecord(r.nextRemote, remoteObj)) {
-        written = serializeFile(r.nextRemote);
+      if (d.isSingle(path) && !Object.keys(r.nextRemote).length) {
+        // The one record of a one-record file is gone: so is the file.
+        if (exists) actions.push({ action: "delete", path, lastCommitId: got.meta?.lastCommitId });
+      } else if ((exists || Object.keys(r.nextRemote).length) && !sameRecord(r.nextRemote, remoteObj)) {
+        written = serializeFile(d.encode(path, r.nextRemote));
         actions.push({ action: exists ? "update" : "create", path, content: written, lastCommitId: got.meta?.lastCommitId });
       }
       next[path] = {
@@ -149,6 +215,9 @@ async function syncOnce({ remote, local, domains, rootReadme, todayISO, force })
       else if (stored[d.summaryPath]) next[d.summaryPath] = stored[d.summaryPath];
     }
     if (d.readme) await ownText(d.readmePath, d.readme);
+    for (const [path, text] of Object.entries(d.ownedFiles || {})) await ownText(path, text);
+    // Files the app used to write and no longer does.
+    for (const path of d.obsoletePaths || []) if (inTree[path]) actions.push({ action: "delete", path });
   }
   if (rootReadme) await ownText(ROOT_README_PATH, rootReadme);
 

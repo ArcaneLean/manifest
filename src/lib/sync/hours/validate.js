@@ -41,14 +41,73 @@ export function validateDay(day, key, codeIds) {
   return null;
 }
 
-const KEY_FIELD = { projects: "id", bookingcodes: "id", bookings: "weekStart", hoursSettings: "id" };
+const isText = (v) => typeof v === "string" && v.trim() !== "";
+const optional = (v, ok) => v == null || ok(v);
+const minutesMap = (m) => !!m && typeof m === "object" && !Array.isArray(m) && Object.values(m).every(Number.isInteger);
 
-// Returns a validator for records of `store`. Days are checked against the
-// codes this round ends with (`merged.bookingcodes`, merged first).
-export function validatorFor(store, merged = {}) {
-  if (store === "worklog") {
-    const codeIds = new Set((merged.bookingcodes || []).map((c) => c.id));
-    return (r, key) => validateDay(r, key, codeIds);
+// A booking code. `labels` are the employer's booking labels allowed on this
+// code (e.g. "320 Vrijgestelde uren" on Algemeen 240), with an optional
+// weekly maximum; booking lines may carry one of them.
+export function validateCode(c, key) {
+  const e = keyedObject(c, key, "id");
+  if (e) return e;
+  if (!isText(c.name)) return "name must be non-empty text";
+  if (!isText(c.projectId)) return "projectId must be a project id";
+  if (c.labels == null) return null;
+  if (!Array.isArray(c.labels)) return "labels must be a list";
+  for (const [i, l] of c.labels.entries()) {
+    if (!l || !isText(l.label)) return `label ${i + 1}: label must be non-empty text`;
+    if (!optional(l.name, (v) => typeof v === "string")) return `label ${i + 1}: name must be text`;
+    if (!optional(l.maxWeekMin, (v) => Number.isInteger(v) && v > 0)) return `label ${i + 1}: maxWeekMin must be whole minutes`;
   }
+  return null;
+}
+
+const toDate = (iso) => new Date(`${iso}T12:00:00Z`);
+const weekOf = (iso) => {
+  const d = toDate(iso);
+  return [...Array(7)].map((_, i) => new Date(d.getTime() + i * 86400000).toISOString().slice(0, 10));
+};
+
+// A confirmed week. Lines may carry the employer `label` and a `note`;
+// the bank only ever looks at codeId and minutes.
+export function validateBooking(b, key, codeIds) {
+  const e = keyedObject(b, key, "weekStart");
+  if (e) return e;
+  if (!ISO_DATE.test(b.weekStart) || toDate(b.weekStart).getUTCDay() !== 1) return "weekStart must be a Monday, YYYY-MM-DD";
+  if (!Array.isArray(b.lines)) return "lines must be a list";
+  const days = new Set(weekOf(b.weekStart));
+  for (const [i, l] of b.lines.entries()) {
+    const at = `line ${i + 1}`;
+    if (!l || typeof l !== "object") return `${at}: not an object`;
+    if (!days.has(l.date)) return `${at}: date ${l.date} isn't in this week`;
+    if (!codeIds.has(l.codeId)) return `${at}: codeId "${l.codeId}" is not a known code`;
+    if (!Number.isInteger(l.minutes) || l.minutes < 0) return `${at}: minutes must be whole minutes`;
+    if (!optional(l.label, isText)) return `${at}: label must be text`;
+    if (!optional(l.note, (v) => typeof v === "string")) return `${at}: note must be text`;
+  }
+  const g = b.gapMode;
+  if (!g || !(g.kind === "proportional" || (g.kind === "single" && codeIds.has(g.codeId)))) return 'gapMode must be { "kind": "proportional" } or { "kind": "single", "codeId": <known code> }';
+  if (!minutesMap(b.earned)) return "earned must be { codeId: minutes }";
+  if (!optional(b.confirmedAt, Number.isFinite)) return "confirmedAt must be a timestamp (ms)";
+  if (!optional(b.bankAfter, minutesMap)) return "bankAfter must be { codeId: minutes }";
+  return null;
+}
+
+const KEY_FIELD = { projects: "id", hoursSettings: "id" };
+
+// Returns a validator for records of `store`. Days and bookings are checked
+// against the codes this round ends with (`merged.bookingcodes`, merged first).
+export function validatorFor(store, merged = {}) {
+  const codeIds = () => new Set((merged.bookingcodes || []).map((c) => c.id));
+  if (store === "worklog") {
+    const ids = codeIds();
+    return (r, key) => validateDay(r, key, ids);
+  }
+  if (store === "bookings") {
+    const ids = codeIds();
+    return (r, key) => validateBooking(r, key, ids);
+  }
+  if (store === "bookingcodes") return validateCode;
   return (r, key) => keyedObject(r, key, KEY_FIELD[store]);
 }

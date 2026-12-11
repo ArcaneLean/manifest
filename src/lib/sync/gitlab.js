@@ -92,7 +92,7 @@ export function createGitLabClient({ project, token, apiBase = GITLAB_API, fetch
       return { text: b64ToUtf8(data.content), blobId: data.blob_id, lastCommitId: data.last_commit_id };
     },
 
-    // actions: [{ action: "create"|"update", path, content, lastCommitId? }]
+    // actions: [{ action: "create"|"update"|"delete", path, content?, lastCommitId? }]
     async commit(branch, message, actions) {
       const { data } = await call("POST", "/repository/commits", {
         body: {
@@ -101,7 +101,7 @@ export function createGitLabClient({ project, token, apiBase = GITLAB_API, fetch
           actions: actions.map((a) => ({
             action: a.action,
             file_path: a.path,
-            content: a.content,
+            ...(a.action === "delete" ? {} : { content: a.content }),
             ...(a.lastCommitId ? { last_commit_id: a.lastCommitId } : {}),
           })),
         },

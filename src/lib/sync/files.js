@@ -8,10 +8,14 @@
 export const ROOT_README_PATH = "README.md";
 
 // Builds a domain from its store specs:
-//   { key, file: "codes.json" }                        -> <dir>/codes.json
-//   { key, folder: "worklog", part: (r) => "2026-12",  -> <dir>/worklog/2026-12.json
+//   { key, file: "codes.json" }                         -> <dir>/codes.json, keyed by `key`
+//   { key, folder: "worklog", part: (r) => "2026-12",   -> <dir>/worklog/2026-12.json, keyed by `key`
 //     partPattern: "\\d{4}-\\d{2}" }
-// plus the domain's own hooks (see domains.js for the full shape).
+//   { key, folder: "days", single: true,                -> <dir>/days/2026/2026-12-11.json, the record
+//     part: (r) => "2026/2026-12-11", partPattern }        itself; the key is the file name
+// plus the domain's own hooks (see domains.js for the full shape). Files of
+// `single` stores hold one record so Claude can write one day or one booking
+// without rewriting a whole month; the engine still sees { key: record }.
 export function defineDomain({ dir, stores, rank = {}, ...rest }) {
   const fixed = {};
   const folders = [];
@@ -23,6 +27,13 @@ export function defineDomain({ dir, stores, rank = {}, ...rest }) {
     const spec = stores[name];
     return spec.file ? `${dir}/${spec.file}` : `${dir}/${spec.folder}/${spec.part(r)}.json`;
   };
+  const storeForPath = (path) => {
+    if (fixed[path]) return fixed[path];
+    for (const [re, name] of folders) if (re.test(path)) return name;
+    return null;
+  };
+  const isSingle = (path) => !!stores[storeForPath(path)]?.single;
+  const keyOfSingle = (path) => path.slice(path.lastIndexOf("/") + 1).replace(/\.json$/, "");
   return {
     dir,
     stores,
@@ -32,11 +43,11 @@ export function defineDomain({ dir, stores, rank = {}, ...rest }) {
     pathFor,
     // Which store a data file belongs to, or null for anything else in the
     // folder (README, summary, Claude's own scratch files...).
-    storeForPath(path) {
-      if (fixed[path]) return fixed[path];
-      for (const [re, name] of folders) if (re.test(path)) return name;
-      return null;
-    },
+    storeForPath,
+    isSingle,
+    // File content <-> { key: record }.
+    decode: (path, obj) => (isSingle(path) ? { [keyOfSingle(path)]: obj } : obj),
+    encode: (path, records) => (isSingle(path) ? Object.values(records)[0] : records),
     // Processing order: a store another store is validated against goes first.
     rank: (name) => rank[name] ?? 1,
     // { storeName: [records] } -> { path: { key: record } }

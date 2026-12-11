@@ -37,7 +37,7 @@ describe("syncAll · every domain", () => {
     expect(Object.keys(remote.files).sort()).toEqual([
       "README.md",
       "hours/README.md",
-      "hours/summary.json",
+      "hours/tools/hours.mjs",
       "ledger/README.md",
       "ledger/accounts.json",
       "ledger/balances/2026.json",

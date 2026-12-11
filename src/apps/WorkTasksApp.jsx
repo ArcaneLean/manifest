@@ -8,16 +8,14 @@ import { useWorkTags } from "../hooks/useWorkTags.js";
 import { useHours } from "../hooks/useHours.js";
 import { useProjects } from "../hooks/useProjects.js";
 import { useBookingCodes } from "../hooks/useBookingCodes.js";
-import { nowHHMM } from "../lib/timeUtils.js";
 import { toISO } from "../lib/dateUtils.js";
-import { isOpen, toggledStatus } from "../lib/worktasks/model.js";
-import { actualByTask, runningSegment, codeForTask } from "../lib/worktasks/time.js";
+import { toggledStatus } from "../lib/worktasks/model.js";
+import { actualByTask } from "../lib/worktasks/time.js";
 import NowView from "../views/work/NowView.jsx";
 import WorkProjectsView from "../views/work/WorkProjectsView.jsx";
 import BoardView from "../views/work/BoardView.jsx";
 import LogView from "../views/work/LogView.jsx";
 import { WorkTaskSheet } from "../views/work/WorkTaskSheet.jsx";
-import { CodePickSheet } from "../views/work/CodePickSheet.jsx";
 import { NavBar } from "../components/NavBar.jsx";
 import { TopBar } from "../components/TopBar.jsx";
 
@@ -32,15 +30,13 @@ const VIEWS = { now: NowView, board: BoardView, log: LogView };
 
 // Work tasks — see ARCHITECTURE.md §7 ("Work tasks"). A fork of the personal
 // Task manager, not a mode of it. Like HoursApp, all data is loaded once here
-// and passed down as one `store`. It also loads Hours' worklog, projects and
-// codes, for ▶ (clock in on a task) and per-task actual time. Hours keeps
-// its own in-memory copy; only one app is open at a time and each reloads
-// on open, so the two never write over each other.
+// and passed down as one `store`. It also reads Hours' worklog, projects and
+// codes, for per-task actual time (segments carrying the task's id). It no
+// longer clocks Hours: Claude keeps the hours now (ARCHITECTURE.md §6.2).
 export default function WorkTasksApp({ onHome }) {
   const [tab, setTab] = usePersistentState("manifest.work.tab", "now");
   const [projectId, setProjectId] = useState(null); // projects tab drill-down
   const [editing, setEditing] = useState(null); // task in the edit sheet
-  const [picking, setPicking] = useState(null); // task waiting on a code pick
   const now = useClock(30000);
 
   const work = useWorkTasks();
@@ -56,23 +52,6 @@ export default function WorkTasksApp({ onHome }) {
 
   const todayISO = toISO(now);
   const nowMin = now.getHours() * 60 + now.getMinutes();
-  const running = runningSegment(hours.worklog, todayISO);
-
-  // Clock times use the real current minute, not the 30s-stale `now`.
-  const stopWork = () => hours.clockOut(toISO(new Date()), nowHHMM());
-
-  // Status changes go through here so finishing the running task also
-  // stops the clock.
-  const setStatus = (task, status) => {
-    work.setStatus(task.id, status);
-    if ((status === "done" || status === "dropped") && running?.taskId === task.id) stopWork();
-  };
-
-  const beginWork = (task, codeId) => {
-    const at = new Date();
-    hours.clockIn(toISO(at), nowHHMM(at), codeId, task.id);
-    if (task.status !== "doing" && isOpen(task)) work.setStatus(task.id, "doing");
-  };
 
   const store = {
     loading: work.loading || workProjects.loading || tags.loading || hours.loading || codes.loading || hoursProjects.loading,
@@ -90,29 +69,17 @@ export default function WorkTasksApp({ onHome }) {
     hoursProjects: hoursProjects.projects,
     codes: codes.codes,
     actual: actualByTask(hours.worklog, { todayISO, nowMin }),
-    running,
     todayISO,
     nowMin,
     nowMs: now.getTime(),
     goTab: setTab,
     openTask: (task) => setEditing(task),
     newTask: (defaults) => setEditing({ isNew: true, ...defaults }),
-    toggle: (task) => setStatus(task, toggledStatus(task)),
+    toggle: (task) => work.setStatus(task.id, toggledStatus(task)),
     saveTask: (task, fields) => {
       if (task.isNew) work.addTask(fields);
-      else {
-        work.updateTask(task.id, fields);
-        if ((fields.status === "done" || fields.status === "dropped") && running?.taskId === task.id) stopWork();
-      }
+      else work.updateTask(task.id, fields);
     },
-    startWork: (task) => {
-      if (running?.taskId === task.id) return;
-      const codeId = codeForTask(task, workProjects.projects, codes.codes);
-      if (codeId) beginWork(task, codeId);
-      else setPicking(task);
-    },
-    beginWork,
-    stopWork,
   };
 
   const onBack = () => {
@@ -142,7 +109,6 @@ export default function WorkTasksApp({ onHome }) {
         items={NAV_ITEMS}
       />
       {editingTask && <WorkTaskSheet key={editingTask.id || "new"} task={editingTask} store={store} onClose={() => setEditing(null)} />}
-      {picking && <CodePickSheet task={picking} store={store} onClose={() => setPicking(null)} />}
     </>
   );
 }

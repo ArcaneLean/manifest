@@ -46,10 +46,13 @@ export function fakeRemote(initial = {}) {
       for (const a of actions) {
         const f = files[a.path];
         if (a.action === "create" && f) throw new SyncError("conflict", "exists");
-        if (a.action === "update" && (!f || (a.lastCommitId && a.lastCommitId !== f.lastCommitId))) throw new SyncError("conflict", "stale");
+        if ((a.action === "update" || a.action === "delete") && (!f || (a.lastCommitId && a.lastCommitId !== f.lastCommitId))) throw new SyncError("conflict", "stale");
       }
       const id = `c${++n}`;
-      for (const a of actions) files[a.path] = { text: a.content, blobId: await gitBlobId(a.content), lastCommitId: id };
+      for (const a of actions) {
+        if (a.action === "delete") delete files[a.path];
+        else files[a.path] = { text: a.content, blobId: await gitBlobId(a.content), lastCommitId: id };
+      }
       commits.push({ message, paths: actions.map((a) => a.path) });
       return { commitId: id };
     },

@@ -136,14 +136,17 @@ interface BookingCode {        // `bookingcodes` store
   name: string;                // "billable", "unbillable", "internal", "default"
   code?: string;               // the employer system's code, for reference
   archived?: boolean;          // used codes are archived, never deleted
+  labels?: { label: string; name?: string; maxWeekMin?: number }[]; // employer labels booked on this code, e.g. 320 (§6.2 "Hours with Claude")
 }
 
 interface WeekBooking {        // `bookings` store, keyed by weekStart (Monday ISO)
   weekStart: string;
-  lines: { date: string; codeId: string; minutes: number }[]; // quarter hours (older bookings: whole minutes), 8h/workday
+  lines: { date: string; codeId: string; minutes: number; label?: string; note?: string }[]; // quarter hours (older bookings: whole minutes), 8h/workday
   gapMode: { kind: "proportional" } | { kind: "single"; codeId: string };
   earned: Record<string, number>; // codeId -> minutes, snapshot at confirm time
   confirmedAt: number;
+  bankAfter?: Record<string, number>; // bank per code after this week (bookings by the calculator)
+  by?: string;                 // "claude"
 }
 
 interface HoursSettings {      // `hoursSettings` store, single row id "settings"
@@ -305,10 +308,10 @@ each app owns its own internal navigation and is otherwise independent.
 |---|---|---|---|
 | Task manager | Tasks, Templates, Recurring, Tags | bottom tab bar (4 tabs) | all lenses over the *same* task/template/tag store — not separate data, so they're bundled behind one app rather than separate launcher tiles. Matrix and Calendar *(archived)* — see below — were part of this set; Templates was later split into Templates (one-off) and Recurring — see §7 |
 | Countdowns | Countdowns | none (single view) | yearly recurrence, `[042]`-style counter |
-| Hours | Weeks → Week → Day, Booking, Bank; Projects | 2-tab switch (weeks/projects) + drill-down stack | office arrive/leave + clock in/out per booking code, weekly bookings, per-code bank — see §7 "Hours 2.0" |
+| Hours | Weeks → Week → Day, Booking, Bank; Projects (codes) | 2-tab switch (weeks/projects) + drill-down stack | **read-only** view of the hours Claude keeps (§6.2 "Hours with Claude"): days, weekly bookings, per-code bank — see §7 "Hours 2.0" |
 | Day Planner *(archived)* | Day Planner | none (single view) | day plan assembled from tasks/habits/day shapes, for today or any other day — see §7. Unwired from the launcher/`App.jsx` (unused in practice); code and IndexedDB stores (`dayshapes`, `dayoverrides`, `dayplans`) left in place rather than deleted, in case it's revisited |
 | Habits | Habits | none (single view) | tracked habits, streak/frequency heatmap, quick-log + backfill |
-| Work tasks | Now, Projects (→ project), Board, Log | bottom tab bar (4 tabs) + project drill-down | separate from the personal Task manager (a fork, not a mode); projects link to Hours booking codes and a task can start the Hours clock — see §7 "Work tasks" |
+| Work tasks | Now, Projects (→ project), Board, Log | bottom tab bar (4 tabs) + project drill-down | separate from the personal Task manager (a fork, not a mode); projects link to Hours booking codes and show time logged on a task — see §7 "Work tasks" |
 | Shortlist | Shortlist | 3-tab switch (won't/could/want) | won't-do/could-do/want-to-do triage over the *same* task+habit+one-off-template records — see §7 "Shortlist" |
 | Ledger | Now, Months (→ month), Plan, Debts (→ debt) | bottom tab bar (4 tabs) + drill-down | personal accounting: assets, debts, monthly bank category totals, expected income/expenses and per-debt prognosis — see §7 "Ledger" |
 | Hobbies | Now, Next, Ideas, Done | bottom tab bar (4 tabs) | entertainment / hobby project tracker: what's on the go, the queue, ideas, and the record; each entry has a free-text "where I am" and its own items (planned work, features, books of a series) — see §7 "Hobbies" |
@@ -325,7 +328,7 @@ each app owns its own internal navigation and is otherwise independent.
 | Recurring | templates, tasks, tags | tasks (the recurring anchor lifecycle), templates | recurring templates only — split from the old combined Templates view, see §7 |
 | Tags | tags | tags | CRUD, 8-color curated palette |
 | Hours (weeks/week/day/booking/bank) | worklog, projects, bookingcodes, bookings, hoursSettings | worklog, bookings, hoursSettings | `src/views/hours/`; all Hours data loaded once in `HoursApp` and passed down |
-| Projects | projects, bookingcodes (+ worklog/bookings to tell which codes are used) | projects, bookingcodes | CRUD, 8-color curated palette (same `ColorPicker`/palette as Tags), plus each project's booking codes |
+| Projects (Hours) | projects, bookingcodes | — | read-only list of projects and their codes with labels (`views/hours/CodesView.jsx`); the editor (`ProjectsView`) was removed when Hours became read-only |
 | Work (now/projects/board/log) | workTasks, workProjects, workTags, worklog, projects, bookingcodes | workTasks, workProjects, workTags, worklog (start/stop working) | `src/views/work/`; all data loaded once in `WorkTasksApp` and passed down, like Hours |
 | Ledger (now/months/month/plan/debts) | finAccounts, finBalances, finLines, finActuals, finMonths, finDebts | same | `src/views/ledger/`; all data loaded once in `LedgerApp` and passed down, like Hours |
 | Hobbies (now/next/ideas/done) | pursuits | pursuits | `src/views/hobbies/`; loaded once in `HobbiesApp` and passed down, like Work |
@@ -388,24 +391,27 @@ switches are for (below).
 
 **Domains** (`src/lib/sync/domains.js`; each built by `defineDomain` in `files.js`): a folder,
 its stores and how they map onto files, a validator per store, an optional summary builder,
-the folder's README for Claude, and labels for the sync screen. Every file is an object keyed
-by the record's own key, so a file is a set of records.
-- **Hours** (`sync/hours/`): `hours/worklog/YYYY-MM.json` (days, one file per month, keyed by
-  date), `hours/codes.json`, `hours/projects.json`, `hours/bookings.json` (keyed by week
-  Monday), `hours/settings.json`. Days are validated against the codes the round ends with
-  (codes are merged first).
+the folder's README for Claude, and labels for the sync screen. A file is an object keyed
+by the record's own key, so a file is a set of records, or (folders declared `single`) one
+record per file, named after its key: the merge still works on `{key: record}`
+(`decode`/`encode`), and a file whose record is deleted is deleted (`delete` commit action).
+- **Hours** (`sync/hours/`): `hours/days/YYYY/YYYY-MM-DD.json` (one day per file),
+  `hours/bookings/YYYY/<Monday>.json` (one booked week per file), `hours/codes.json`,
+  `hours/projects.json`, `hours/settings.json`, keyed by id. Days and bookings are validated
+  against the codes the round ends with (codes are merged first). One file per day and week so
+  each of Claude's actions (arrive, leave, a timeline, a booking) is one small file. Plus the
+  app-owned calculator `hours/tools/hours.mjs` (see "Hours with Claude" below).
 - **Task manager** (`sync/tasks/`): `tasks/tasks.json`, `tasks/tags.json`,
   `tasks/templates.json`, keyed by id. No summary: the raw files are what Claude needs.
 - **Ledger** (`sync/ledger/`): `ledger/accounts.json`, `ledger/lines.json`,
   `ledger/debts.json`, `ledger/months.json`, and `ledger/balances/YYYY.json` /
   `ledger/actuals/YYYY.json` (keyed `<month>|<id>`, split per year so they stay small).
 - App-owned files, rewritten by the app when their content differs: `<dir>/README.md` per
-  domain (the format and what Claude may change), `<dir>/summary.json` where there is one, and
-  the project's root `README.md` (an index of the folders plus the sync rules common to all;
-  it **takes over** any README already in the project).
-- **Summaries**: `hours/summary.json` (bank per code, the last 6 weeks: status
-  booked/unbooked/current, paid, logged, no-code minutes, per day, and every code's label;
-  running segments count as 0 so it doesn't change every minute) and `ledger/summary.json`
+  domain (the format and what Claude may change), `<dir>/summary.json` where there is one, other
+  `ownedFiles` (the Hours calculator), and the project's root `README.md` (an index of the
+  folders plus the sync rules common to all; it **takes over** any README already in the
+  project). `obsoletePaths` are deleted when found (`hours/summary.json`).
+- **Summaries**: `ledger/summary.json`
   (net worth, assets per account with stale/unchecked flags, debts owed with next payment and
   payoff, the last 6 months' actual vs expected per line, a 12-month forecast of available
   money), built with the same pure modules the views use, so Claude reads the app's numbers
@@ -473,22 +479,54 @@ shared sync screen (`views/SyncView.jsx`): connect (project + token), status and
 per-app switches, records refused from the project, conflicts with use mine / dismiss, change
 token, disconnect (local data stays).
 
-**The Hours timeline** (decided: the timeline becomes the day's segments, anchored on the hand
-log): Claude reads the day, rebuilds its segments from its sources while keeping the owner's
-codes, segment frame and notes, puts unclear work on "no code yet" with a descriptive note, and
-commits the month file with only that day changed. It marks the day with
-`timeline: { by, at, summary, before }`. `before` is the hand log as it was before the first
-rewrite, kept across later rewrites. The day view shows the marker, the summary and a
-"show hand log" toggle (`views/hours/timeline.jsx`). The week view marks the day. The math
-never reads `timeline`.
+**Hours with Claude** (decided: the Hours app fades out to a read-only view; Claude on the work
+laptop does every Hours operation). The owner's loop: work → "make the timeline" → confirm the
+logs and times → "book the week" → confirm the suggested booking → done. Office arrival and
+departure are a one-line ask too.
+- **The calculator** (`src/lib/hoursCalc/`: `core.js` pure, `main.js` the CLI): the app's own
+  `hours2` math, bundled by `npm run build:cli` (`scripts/build-cli.mjs`, esbuild) into one
+  dependency-free file, `src/lib/sync/hours/tools/hours.mjs`, committed, and written by the
+  app to `hours/tools/hours.mjs` like a README. Claude copies it and the week's files into its
+  code sandbox and runs it with Node: `week`, `day`, `suggest` (the app's `proposeBooking`
+  plus an editable draft), `book` (checks a draft: 8h per workday, quarter hours, known
+  non-archived codes, allowed labels and their weekly maximum, no blockers, the week over;
+  prints/writes the exact booking file), `bank`, `codes`. "Today" is the Europe/Amsterdam clock
+  (the sandbox runs on UTC). Decided over a GitLab CI job (runner setup, push rights for the job
+  token) and over Claude doing the math itself (not trustworthy for the bank). A test fails
+  while the committed bundle differs from a fresh build, and another runs it with `node` on a
+  copy of a data folder.
+- **Bookings carry `bankAfter`** (the bank per code after that week), so the calculator needs
+  only the latest booking before a week, not the whole history; without one it falls back to
+  the opening balance plus every booking it was given, and says so. Bookings may also carry
+  `by` and, per line, an employer `label` and a `note`. Labels are declared on the code
+  (`labels: [{ label, name, maxWeekMin }]`, e.g. 320 Vrijgestelde uren on Algemeen 240, at most
+  4h a week); the bank only follows the code. A booked week is final: `--rebook` only for the
+  latest booked week, so no later `bankAfter` goes stale.
+- **The timeline**: Claude builds the day's segments from ActivityTracker, chats, calendar,
+  mail and Slack (existing segments are the frame), unclear work on "no code yet" with a note,
+  checks the day with the calculator, shows it, and commits only after the owner confirms.
+  `timeline: { by, at, summary, before? }` marks the day; the day view shows it (with the
+  earlier version if `before` is there). The math never reads `timeline`.
+- **Migration** (one-time, by the first phone sync on this version): the old layout
+  (`hours/worklog/YYYY-MM.json`, `hours/bookings.json`) is the domain's `legacy` layout. Its
+  files are pulled with the usual three-way merge (so a timeline Claude wrote into an old month
+  file the phone hadn't pulled yet survives), checked against the phone's and the project's
+  codes, written in the new layout, and deleted, all in one commit. An old file holding a
+  record that can't be moved (invalid, or a conflict) is kept and reported until fixed.
+  `hours/summary.json` is deleted. The calculator also reads the old layout.
+- **The app, read-only**: weeks (bank, today, weeks), week, day, booking, bank and the codes
+  list only show; every Hours editor is gone (today panel, segment editor, notes inputs, the
+  booking grid, the opening-balance form, the projects/codes editor), and Work tasks no longer
+  clock Hours. Sync still runs both ways, so a change on the phone (there are none now) would
+  still be pushed.
 
 **Rules for Claude** (decided; in each folder's README):
-- Hours: days in a week with a confirmed booking are off-limits. Corrections that balance out
-  a week may be made to other days in unbooked weeks, evidence-based, marked and reported,
-  never to make up hours. Claude doesn't touch codes, projects, bookings, settings, the
-  summary or the README, never creates codes, and keeps notes short and about the work (no
-  copied message content). Its report back includes the week's paid vs bookable and the bank,
-  from `summary.json`.
+- Hours: every number comes from the calculator, never from hand math. Days in a booked week
+  are off-limits; a timeline and a booking are written only after the owner confirms them;
+  booking files only from `book` output. Corrections to other days in unbooked weeks are
+  evidence-based and confirmed, never to make up hours. Codes, projects and settings change
+  only when the owner asks; unknown work is "no code yet". Notes are short and about the work
+  (no copied message content).
 - Task manager: change only what was asked; complete (never delete) recurring occurrences and
   leave the next one to the app; new tags only when asked.
 - Ledger: amounts in whole cents; numbers from `summary.json`; enter month figures only as
@@ -498,8 +536,11 @@ never reads `timeline`.
   descriptive message, never edit READMEs or summaries or remove a data file.
 
 **Prompts** (Claude with the GitLab connector):
+- *"I'm at the office." / "I'll leave at 17:15."* (with hours/README.md as the project
+  instructions of the work Claude)
 - *"Build today's timeline for my hours. Follow hours/README.md in the GitLab project
   <owner>/manifest-data."*
+- *"Book this week."*
 - *"What's due this week? My tasks are in the GitLab project <owner>/manifest-data, see
   tasks/README.md."*
 - *"Here are November's balances and category totals: … Enter them in my ledger
@@ -1228,7 +1269,9 @@ These came up in the process and were deliberately deferred — listed here so t
        columns, which don't fit a phone. It has project and tag filters.
     4. **Log**: done tasks grouped by ISO week (newest first) and project, with actual time —
        for standups and weekly reviews.
-  - **Start working from a task** (Hours integration):
+  - **Start working from a task** (Hours integration) — **removed** when Hours became
+    read-only (§6.2 "Hours with Claude"): ▶/■, the working strip and the code-pick sheet are
+    gone; per-task actual time from segments carrying `taskId` still shows. As it was:
     - ▶ on a task clocks in on its project's linked code **now**, stamping the new Hours
       segment with `taskId`. It uses Hours' own `clockIn`, so it closes any open segment
       (acts as a switch). If the project has no code, or the task has no project, a code

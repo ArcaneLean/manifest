@@ -1,7 +1,6 @@
 // One work task in any list — see ARCHITECTURE.md §7 ("Work tasks"). Left:
-// checkbox (todo ↔ done). Middle: opens the edit sheet. Right: ▶ starts
-// working on it in Hours, ■ stops when it's the running task.
-import { Flag, Hourglass, Play, Square, Clock, ListChecks, Link2 } from "lucide-react";
+// checkbox (todo ↔ done). Middle: opens the edit sheet.
+import { Flag, Hourglass, Clock, ListChecks, Link2 } from "lucide-react";
 import { COLORS } from "../../theme/colors.js";
 import { formatShortDate } from "../../lib/dateUtils.js";
 import { Checkbox } from "../../components/Checkbox.jsx";
@@ -14,12 +13,11 @@ import { counter } from "./ui.jsx";
 const meta = { display: "inline-flex", alignItems: "center", gap: "3px", fontSize: "10px", color: COLORS.dim, whiteSpace: "nowrap" };
 
 export function WorkTaskRow({ task, store, showProject = true }) {
-  const { workProjects, tags, actual, running, todayISO, nowMs, toggle, openTask, startWork, stopWork } = store;
+  const { workProjects, tags, actual, todayISO, nowMs, toggle, openTask } = store;
   const open = isOpen(task);
   const p = priorityOf(task);
   const project = task.projectId && workProjects.find((x) => x.id === task.projectId);
   const overdue = isOverdue(task, todayISO);
-  const isRunning = running?.taskId === task.id;
   const spent = actual[task.id] || 0;
   const checklist = task.checklist || [];
 
@@ -33,7 +31,6 @@ export function WorkTaskRow({ task, store, showProject = true }) {
         padding: "13px 16px 13px 14px",
         borderBottom: `1px solid ${COLORS.border}`,
         borderLeft: `3px solid ${open ? p.color : COLORS.border}`,
-        background: isRunning ? `${COLORS.amber}0d` : undefined,
       }}
     >
       <span onClick={() => toggle(task)} style={{ cursor: "pointer" }} aria-label={open ? "mark done" : "reopen"}>
@@ -103,17 +100,6 @@ export function WorkTaskRow({ task, store, showProject = true }) {
           })}
         </div>
       </div>
-      {isRunning ? (
-        <span onClick={stopWork} style={{ cursor: "pointer", flexShrink: 0, paddingTop: "3px" }} aria-label="stop working">
-          <Square size={15} color={COLORS.amber} fill={COLORS.amber} />
-        </span>
-      ) : (
-        open && (
-          <span onClick={() => startWork(task)} style={{ cursor: "pointer", flexShrink: 0, paddingTop: "3px" }} aria-label="start working">
-            <Play size={15} color={COLORS.dim} />
-          </span>
-        )
-      )}
     </div>
   );
 }

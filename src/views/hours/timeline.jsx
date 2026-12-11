@@ -25,12 +25,12 @@ export function TimelineSection({ day, codes, projects }) {
   return (
     <Section
       label={`timeline · by ${t.by || "claude"}${t.at ? " · " + when(t.at) : ""}`}
-      right={before && <span onClick={() => setShowBefore((v) => !v)} style={linkStyle}>{showBefore ? "hide hand log" : "show hand log"}</span>}
+      right={before && <span onClick={() => setShowBefore((v) => !v)} style={linkStyle}>{showBefore ? "hide earlier version" : "show earlier version"}</span>}
     >
       {t.summary && <div style={{ fontSize: "12px", lineHeight: 1.5 }}>{t.summary}</div>}
       {showBefore && before && (
         <div style={{ marginTop: "10px", paddingLeft: "10px", borderLeft: `2px solid ${COLORS.border}` }}>
-          <div style={{ fontSize: "10.5px", color: COLORS.dim, marginBottom: "6px" }}>logged by hand, before the timeline</div>
+          <div style={{ fontSize: "10.5px", color: COLORS.dim, marginBottom: "6px" }}>the day before this timeline</div>
           {before.segments.length === 0 && <div style={{ fontSize: "11.5px", color: COLORS.dim }}>nothing logged</div>}
           {before.segments.map((s, i) => (
             <div key={i} style={{ display: "flex", gap: "8px", alignItems: "baseline", fontSize: "11.5px", marginBottom: "4px" }}>

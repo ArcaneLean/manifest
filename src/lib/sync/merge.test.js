@@ -56,19 +56,29 @@ describe("mergeFile", () => {
 });
 
 describe("layout", () => {
-  it("groups worklog by month and other stores into one file each", () => {
-    const { recordsToFiles, storeForPath } = hoursDomain;
+  it("puts each day and booked week in a file of its own, other stores in one file each", () => {
+    const { recordsToFiles, storeForPath, decode, encode } = hoursDomain;
     const files = recordsToFiles({
       worklog: [day("2026-11-30"), day("2026-12-01")],
+      bookings: [{ weekStart: "2026-11-30" }],
       bookingcodes: [{ id: "c1" }],
       hoursSettings: [{ id: "settings" }],
     });
-    expect(Object.keys(files).sort()).toEqual(["hours/codes.json", "hours/settings.json", "hours/worklog/2026-11.json", "hours/worklog/2026-12.json"]);
-    expect(storeForPath("hours/worklog/2026-12.json")).toBe("worklog");
-    expect(storeForPath("hours/bookings.json")).toBe("bookings");
-    expect(storeForPath("hours/summary.json")).toBe(null);
-    expect(storeForPath("hours/worklog/notes.json")).toBe(null);
+    expect(Object.keys(files).sort()).toEqual([
+      "hours/bookings/2026/2026-11-30.json",
+      "hours/codes.json",
+      "hours/days/2026/2026-11-30.json",
+      "hours/days/2026/2026-12-01.json",
+      "hours/settings.json",
+    ]);
+    expect(storeForPath("hours/days/2026/2026-12-01.json")).toBe("worklog");
+    expect(storeForPath("hours/bookings/2026/2026-11-30.json")).toBe("bookings");
+    expect(storeForPath("hours/worklog/2026-12.json")).toBe(null);
+    expect(storeForPath("hours/tools/hours.mjs")).toBe(null);
     expect(storeForPath("tasks/tasks.json")).toBe(null);
+    // A day file is the day itself; the engine sees it keyed by its name.
+    expect(decode("hours/days/2026/2026-12-01.json", day("2026-12-01"))).toEqual({ "2026-12-01": day("2026-12-01") });
+    expect(encode("hours/days/2026/2026-12-01.json", { "2026-12-01": day("2026-12-01") })).toEqual(day("2026-12-01"));
   });
 
   it("splits ledger balances and actuals per year", () => {
