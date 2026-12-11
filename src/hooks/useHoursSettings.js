@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { onHoursDataChanged } from "../lib/hoursSync/events.js";
 import { getHoursSettings, putHoursSettings } from "../lib/hoursSettingsRepo.js";
 import { DEFAULT_SETTINGS } from "../lib/hours2/summary.js";
 
@@ -6,15 +7,20 @@ export function useHoursSettings() {
   const [settings, setSettings] = useState(DEFAULT_SETTINGS);
   const [loading, setLoading] = useState(true);
 
+  // Reloads when a Hours sync pulls changes in (ARCHITECTURE.md §6.2).
   useEffect(() => {
     let cancelled = false;
-    getHoursSettings().then((s) => {
-      if (cancelled) return;
-      setSettings(s);
-      setLoading(false);
-    });
+    const load = () =>
+      getHoursSettings().then((s) => {
+        if (cancelled) return;
+        setSettings(s);
+        setLoading(false);
+      });
+    load();
+    const off = onHoursDataChanged(load);
     return () => {
       cancelled = true;
+      off();
     };
   }, []);
 

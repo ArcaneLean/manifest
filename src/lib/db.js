@@ -10,7 +10,7 @@ import { CHANNEL, dbNameFor } from "./channel.js";
 // bump / migration just to add a store.
 // PR previews get their own database (`manifest@pr-<n>`) — see channel.js.
 const DB_NAME = dbNameFor(CHANNEL);
-const DB_VERSION = 15;
+const DB_VERSION = 16;
 
 let dbPromise = null;
 
@@ -183,6 +183,11 @@ export function getDB() {
         // planned work / features / books kept inside it as an ordered `items`
         // array rather than a second store.
         ensureStore(db, "pursuits", { keyPath: "id" });
+        // v16: Hours sync with the GitLab data project — see ARCHITECTURE.md
+        // §6.2 ("Hours sync"). Each synced file's last-synced content (the
+        // merge base), blob id and last commit, plus the list of conflicts
+        // the project won. Device-local bookkeeping, never restored.
+        ensureStore(db, "hoursSync", { keyPath: "id" });
         if (db.objectStoreNames.contains("weatherCache")) db.deleteObjectStore("weatherCache");
         db.createObjectStore("weatherCache", { keyPath: "key" });
       },

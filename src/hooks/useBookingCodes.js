@@ -1,19 +1,25 @@
 import { useEffect, useState } from "react";
+import { onHoursDataChanged } from "../lib/hoursSync/events.js";
 import { listBookingCodes, putBookingCode, deleteBookingCode } from "../lib/bookingCodesRepo.js";
 
 export function useBookingCodes() {
   const [codes, setCodes] = useState([]);
   const [loading, setLoading] = useState(true);
 
+  // Reloads when a Hours sync pulls changes in (ARCHITECTURE.md §6.2).
   useEffect(() => {
     let cancelled = false;
-    listBookingCodes().then((loaded) => {
-      if (cancelled) return;
-      setCodes(loaded);
-      setLoading(false);
-    });
+    const load = () =>
+      listBookingCodes().then((loaded) => {
+        if (cancelled) return;
+        setCodes(loaded);
+        setLoading(false);
+      });
+    load();
+    const off = onHoursDataChanged(load);
     return () => {
       cancelled = true;
+      off();
     };
   }, []);
 

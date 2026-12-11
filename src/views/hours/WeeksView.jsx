@@ -4,6 +4,7 @@ import { COLORS } from "../../theme/colors.js";
 import { weekLabel } from "../../lib/hours2/week.js";
 import { Page, Header, Section, Row, Badge } from "./ui.jsx";
 import { TodayPanel } from "./TodayPanel.jsx";
+import { SyncStatusLine } from "./sync.jsx";
 import { fmt, fmtSigned, signColor, linkStyle } from "./ui.jsx";
 import { weekInfo, weeksToShow, bankNow, bankBefore, sumValues, clockContext } from "./model.js";
 
@@ -33,6 +34,7 @@ export default function WeeksView({ store, now, go }) {
   return (
     <Page>
       <Header title="~/hours" sub={`${dateStr} · ${timeStr}`} />
+      <SyncStatusLine onOpen={() => go({ view: "sync" })} />
 
       <Section
         label="bank"

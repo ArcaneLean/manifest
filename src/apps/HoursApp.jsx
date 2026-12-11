@@ -15,6 +15,7 @@ import WeekView from "../views/hours/WeekView.jsx";
 import DayView from "../views/hours/DayView.jsx";
 import BookingView from "../views/hours/BookingView.jsx";
 import BankView from "../views/hours/BankView.jsx";
+import SyncView from "../views/hours/sync.jsx";
 import { Page, Header } from "../views/hours/ui.jsx";
 import { NavBar } from "../components/NavBar.jsx";
 import { TopBar } from "../components/TopBar.jsx";
@@ -29,6 +30,7 @@ function crumb(route) {
   if (route.view === "booking") return "booking";
   if (route.view === "day") return dayLabel(route.date);
   if (route.view === "bank") return "bank";
+  if (route.view === "sync") return "sync";
   return null;
 }
 
@@ -88,6 +90,7 @@ export default function HoursApp({ onHome }) {
   else if (route.view === "day") content = <DayView date={route.date} {...props} />;
   else if (route.view === "booking") content = <BookingView key={route.weekStart} weekStart={route.weekStart} {...props} />;
   else if (route.view === "bank") content = <BankView {...props} />;
+  else if (route.view === "sync") content = <SyncView />;
   else content = <WeeksView {...props} />;
 
   return (
