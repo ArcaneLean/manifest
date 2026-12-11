@@ -11,6 +11,7 @@ import { WeekBadge } from "./WeeksView.jsx";
 import { weekInfo, bankBefore, sumValues, clockContext } from "./model.js";
 import { codeLabel, codeColor, sortCodeIds } from "./codes.js";
 import { hasNotes, isWorkSegment } from "../../lib/hours2/day.js";
+import { hasTimeline } from "./timeline.jsx";
 import { WeekNotes } from "./notes.jsx";
 
 const KIND_LABEL = { office: "office", home: "home", "office+home": "office+home", leave: "leave" };
@@ -127,6 +128,7 @@ export default function WeekView({ weekStart, store, now, go, replace }) {
             {d.status === "incomplete" && <div style={{ fontSize: "11px", color: COLORS.amber, marginTop: "4px", marginLeft: "66px" }}>not clocked out / left</div>}
             {d.unassigned > 0 && <div style={{ fontSize: "11px", color: COLORS.amber, marginTop: "4px", marginLeft: "66px" }}>{fmt(d.unassigned)} no code yet</div>}
             {d.status === "open" && <div style={{ fontSize: "11px", color: COLORS.dim, marginTop: "4px", marginLeft: "66px" }}>running</div>}
+            {hasTimeline(d.day) && <div style={{ fontSize: "11px", color: COLORS.sage, marginTop: "4px", marginLeft: "66px" }}>◆ timeline by {d.day.timeline.by || "claude"}</div>}
             {d.gapCodeId && !d.leave && d.paid !== d.logged && (
               <div style={{ fontSize: "11px", color: COLORS.dim, marginTop: "4px", marginLeft: "66px" }}>
                 gap {fmtSigned(d.paid - d.logged)} → {codeLabel(d.gapCodeId, codes, projects)}

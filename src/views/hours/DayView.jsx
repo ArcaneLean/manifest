@@ -13,6 +13,7 @@ import { TodayPanel } from "./TodayPanel.jsx";
 import { codeLabel, codeColor, pickableCodes, sortCodeIds, taskTitle, segmentLabel, segmentColor, NO_CODE_LABEL } from "./codes.js";
 import { clockContext } from "./model.js";
 import { NoteInput, noteInputStyle } from "./notes.jsx";
+import { TimelineSection } from "./timeline.jsx";
 
 function SegmentRow({ seg, store, onChange, onRemove }) {
   const { codes, projects } = store;
@@ -173,6 +174,8 @@ export default function DayView({ date, store, now, go, replace }) {
       {isToday && !isLeave(day) && <TodayPanel date={date} day={worklog[date]} now={now} store={store} showDayNote={false} />}
 
       {!draft && <AssignSection date={date} day={day} store={store} nowMin={nowMin} />}
+
+      <TimelineSection day={day} codes={codes} projects={projects} />
 
       <Section label="day note">
         <NoteInput value={day.note} onSave={(t) => setDayNote(date, t)} placeholder="+ add a note for the day" />

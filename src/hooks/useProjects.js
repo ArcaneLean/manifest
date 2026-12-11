@@ -1,20 +1,26 @@
 import { useEffect, useState } from "react";
+import { onHoursDataChanged } from "../lib/hoursSync/events.js";
 import { listProjects, putProject, deleteProject } from "../lib/projectsRepo.js";
 
 export function useProjects() {
   const [projects, setProjects] = useState([]);
   const [loading, setLoading] = useState(true);
 
+  // Reloads when a Hours sync pulls changes in (ARCHITECTURE.md §6.2).
   useEffect(() => {
     let cancelled = false;
-    listProjects().then((loaded) => {
-      if (!cancelled) {
-        setProjects(loaded);
-        setLoading(false);
-      }
-    });
+    const load = () =>
+      listProjects().then((loaded) => {
+        if (!cancelled) {
+          setProjects(loaded);
+          setLoading(false);
+        }
+      });
+    load();
+    const off = onHoursDataChanged(load);
     return () => {
       cancelled = true;
+      off();
     };
   }, []);
 

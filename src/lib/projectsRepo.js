@@ -1,4 +1,6 @@
 import { getDB } from "./db.js";
+// Every write schedules a Hours sync (ARCHITECTURE.md §6.2 "Hours sync").
+import { notifyLocalChange } from "./hoursSync/events.js";
 
 export async function listProjects() {
   const db = await getDB();
@@ -8,6 +10,7 @@ export async function listProjects() {
 export async function putProject(project) {
   const db = await getDB();
   await db.put("projects", project);
+  notifyLocalChange();
   return project;
 }
 
@@ -17,4 +20,5 @@ export async function putProject(project) {
 export async function deleteProject(id) {
   const db = await getDB();
   await db.delete("projects", id);
+  notifyLocalChange();
 }

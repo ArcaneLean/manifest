@@ -9,10 +9,10 @@ Purpose: single source of truth to hand to Claude Code when scaffolding the real
   falls out for free by being a PWA rather than a native app.
 - Local-first for personal data: the personal apps must be fully usable offline. IndexedDB is
   the source of truth on-device, not a cache in front of a server.
-- ~~Work data is the exception: work tasks and hours are online-only, stored server-side in a
-  Cloudflare Worker + D1 so they're reachable from the work laptop and queryable/editable by
-  Claude over MCP — see §6.~~ *Shelved — not doing this now (§6.2).* For now work data (Hours)
-  stays local-first in IndexedDB like everything else.
+- Hours is the exception: its single source of truth is a private **gitlab.com project**
+  that the phone syncs with and Claude on the work laptop reads and writes (the end-of-day
+  timeline) through the GitLab connector — see §6.2 "Hours sync". The phone keeps a local
+  copy, so Hours still works offline. (The earlier Cloudflare Worker + D1 plan is superseded.)
 - FOSS/self-hosted orientation — avoid vendor lock-in where reasonable.
 - No home-screen widgets: confirmed PWAs can't do this on Android or iOS today. A native
   companion widget is a separate, later decision if ever wanted — not part of this build.
@@ -27,13 +27,13 @@ Purpose: single source of truth to hand to Claude Code when scaffolding the real
 |---|---|---|
 | UI | React, installable PWA | single codebase, works on Android + any desktop browser |
 | Local storage | IndexedDB | source of truth, offline-first, survives reload |
-| Hosting | GitHub Pages, auto-deployed from `main` by GitHub Actions, plus a preview of every open PR at `preview/pr-<n>/` (§7, "PR previews") | the move to a Cloudflare Worker (§6.2) is shelved — not doing it now |
+| Hosting | GitHub Pages, auto-deployed from `main` by GitHub Actions, plus a preview of every open PR at `preview/pr-<n>/` (§7, "PR previews") | no hosting move: Hours sync (§6.2) needs no server of its own |
 | Android app | A tiny WebView wrapper (`android/`) that loads the live Pages site and can't go anywhere else (§7, "Android wrapper") | an installed PWA needs a browser on the phone, and the point is not to have one. Loading the live site keeps updates going through Pages |
-| Work backend *(shelved — not now)* | ~~Cloudflare Worker (`/api/*` REST for the PWA, `/mcp` for Claude) + D1~~ | kept as a parked plan in §6.2; not being built now |
+| Hours backend | A private gitlab.com project of JSON files, synced from the PWA over the GitLab REST API; Claude uses the GitLab connector (§6.2 "Hours sync") | no server to run, history = audit log + undo, the work laptop's Claude already reaches gitlab.com. Replaces the Cloudflare Worker + D1 plan |
 | Updates | Service worker, checked on load, on returning to the foreground and hourly | detects new deployed assets, prompts refresh — no separate release/versioning step needed. The foreground/hourly check (`UpdatePrompt.jsx`) is because an installed app on Android can stay alive for days without a navigation |
 | Tests / CI | Vitest (+ `fake-indexeddb` for DB migration tests); `ci.yml` runs `npm test` + build on every PR, `deploy.yml` runs `npm test` before deploying | a failing test blocks the deploy — added with Hours 2.0, whose bank math and data migration are the riskiest code in the app |
 | Sync/backup (personal) | Manual whole-dataset JSON export / restore — as a file or via the clipboard (§7, "Drive backup" → "Restore + export") | ~~per-device snapshot pushed to Google Drive~~ — archived along with Google Calendar sync: unused, and Google sign-in doesn't work in the Android wrapper's WebView anyway |
-| Conflict handling | N/A — deliberately not sync | personal data: each device only ever writes its own file, restore is a manual replace, never a merge. (The shelved Cloudflare plan would have kept work data as one server-side copy — §6.2) |
+| Conflict handling | Personal data: N/A — deliberately not sync. Hours: three-way merge per record, the project wins (§6.2) | personal data: each device only ever writes its own file, restore is a manual replace, never a merge |
 
 ## 3. Visual language ("Terminal Log" theme)
 
@@ -350,91 +350,112 @@ since several views already depend on the *same* underlying task records.
 - The original GitHub-repo-via-serverless-proxy plan was superseded by Drive specifically
   because Drive tokens are safe to hold client-side, unlike a GitHub PAT.
 
-### 6.2 Work data: online-only on Cloudflare (shelved — not doing this now)
+### 6.2 Hours sync: a gitlab.com project as the single source of truth
 
-> **Status: shelved.** Decided not to pursue any of this plan right now — no hosting move, no
-> Worker/D1 backend, no MCP server, no Work tasks app. Hours stays local-first in IndexedDB
-> (and in the Drive snapshot) and is being redesigned in place instead — see §7 "Hours 2.0".
-> Everything below is kept only as a parked reference in case it's revisited; don't build from
-> it without re-deciding.
->
-> **Update:** the *Work tasks app itself* has since been built — local-first in IndexedDB like
-> everything else, not online — see §7 "Work tasks". The rest of this plan (Worker, D1, MCP,
-> hosting move) is still shelved. Its domain logic lives in pure modules (`src/lib/worktasks/`)
-> so it could move server-side unchanged if this is ever revisited.
+**Why**: the end-of-day workflow on the work laptop (ActivityTracker running all day, then
+Claude building a detailed timeline of the day from it plus the day's Claude chats, calendar,
+mail and Slack) should land in Hours, so the week's bookings are made from it and the bank ends
+up right. That needs one copy of Hours that both the phone and the work laptop's Claude can
+read and write.
 
-**Why**: work tasks and hours need to be reachable from the work laptop and queryable/editable
-by Claude (AI agents over MCP). Giving a second writer (an agent) access to local-first data
-would force real cross-device sync with conflict resolution — exactly what §6.1 avoids. Making
-*only* the work data online-only sidesteps that: a single server-side copy has nothing to
-merge, and an agent's edits are visible on the next load. The work laptop is online whenever
-it's in use, and clocking in/out only while online is acceptable.
+**Why GitLab** (decided over the earlier Cloudflare Worker + D1 plan, kept below as history):
+Claude Desktop on the work laptop already has the GitLab connector for gitlab.com; custom
+connectors are locked down there, so a self-hosted MCP server is out. A private project
+needs no server, every change is a commit (audit log and undo for free), and gitlab.com's API
+answers browser calls from any origin (CORS `*`) with a token, so the PWA talks to it
+directly. The official GitLab MCP server has `get_repository_file`, `list_repository_tree` and
+`add_commit`, which is all the timeline needs.
 
-**Scope**: Hours (`worklog`, `projects`, and the `normalDayHours` setting, which moves out of
-`localStorage` so every device and Claude compute the same flex balance) plus a new, separate
-**Work tasks** app. Personal tasks, recurring templates and Shortlist stay local and are not
-reachable by agents.
+**Setup**: a private project in the owner's *personal* gitlab.com account (e.g.
+`manifest-data`), with the *work* gitlab.com account added as a member (Developer), so the
+connector, signed in as the work account, can read and commit. The phone uses a personal
+access token with the `api` scope (project access tokens are paid-only on gitlab.com; a
+fine-grained token limited to the project is better where offered), entered on the sync screen
+and kept in `localStorage`, never IndexedDB, so it can't end up in a backup export. To check:
+MCP access has to be allowed for the project's top-level namespace; the docs only describe
+that per group.
 
-**Work tasks is a fork, not a mode**: its requirements are expected to diverge from the
-personal Task manager, so it gets its own app (`WorkTasksApp`) with its own views *copied* from
-Tasks, not shared components growing `if (work)` branches. Only primitives stay shared
-(`Checkbox`, `TagChip`, `Toggle`, `ColorPicker`, theme). It has its own tags, and starts without
-templates/recurrence/Shortlist — add them only if the work use case asks for them.
+**Layout** (`src/lib/hoursSync/layout.js`): every file is an object keyed by the record's own
+key, so a file is a set of records.
+- `hours/worklog/YYYY-MM.json`: days, one file per month (keyed by date)
+- `hours/codes.json`, `hours/projects.json`, `hours/bookings.json` (keyed by week Monday),
+  `hours/settings.json`
+- `hours/summary.json`: generated by the app on every sync with the same `hours2` modules the
+  views use: bank per code, the last 6 weeks (status booked/unbooked/current, paid, logged,
+  no-code minutes, per day), and every code's label. Claude reads the numbers here instead of
+  re-deriving the math. Rewritten only when its content changes; running segments count as 0
+  so it doesn't change every minute.
+- `hours/README.md`: the data format and Claude's end-of-day procedure
+  (`src/lib/hoursSync/dataReadme.md`), rewritten by the app whenever this build's copy differs.
 
-**Architecture**:
-- **One Worker, two front doors, one domain layer.** `/api/*` (REST, for the PWA) and `/mcp`
-  (MCP server, via Cloudflare's `agents` SDK) both call the same shared functions — never raw
-  row writes from the MCP side. Logic that today lives in React hooks (e.g. `useHours`'
-  `clockIn`/`switchSegment`/`clockOut` segment-building) moves into pure shared modules imported
-  by both the PWA and the Worker, so an agent's `clock_in` behaves exactly like the button.
-- **Storage: D1** (SQLite). Agents need filtered queries ("work tasks due this week tagged
-  X"), which SQL gives directly; D1 Time Travel (point-in-time restore, 30 days) is the safety
-  net for bad agent edits and replaces Drive backup for this data. Tables: `projects`,
-  `worklog`, `settings`, `work_tasks`, `work_tags`, plus an `audit_log` (who — `pwa` or
-  `mcp` — changed what, before/after). KV (eventually consistent) and R2 (blobs) don't fit
-  edited, queried records.
-- **MCP tools are actions, not table CRUD**: Hours — `get_status`, `clock_in`,
-  `switch_project`, `clock_out`, `get_balance`, `get_week_summary` (per project), `edit_day`;
-  Work tasks — `list_tasks(filters)`, `create_task`, `update_task`, `complete_task`. Soft
-  delete only for agents.
-- **Auth**: the PWA is served from the same Worker (static assets), so **Cloudflare Access**
-  (free for a single user) protects the PWA and `/api/*` on one origin with no CORS or token
-  handling. `/mcp` uses OAuth via `workers-oauth-provider` with Google as the upstream
-  identity (reusing the existing OAuth client), allow-listed to the owner's account — required
-  for Claude.ai custom connectors; Claude Code could also use a bearer token.
-- **PWA side**: online versions of `hoursRepo.js`/`projectsRepo.js` with the same function
-  signatures, so `HoursView`/`ProjectsView` barely change; loading/error states (views
-  currently assume instant local reads), rollback of optimistic updates on failure, and the
-  Work/Hours launcher tiles disabled while offline. A one-time import moves existing
-  `worklog`/`projects` from IndexedDB into D1, after which those stores are dropped from the
-  Drive snapshot.
+JSON is written with sorted keys at every level and 2-space indents, so the same data is always
+the same bytes. Comparisons are on that canonical form, so Claude's own formatting or key order
+never reads as a change.
 
-**Hosting + CI/CD**: GitHub Actions keeps auto-deploying on push to `main`: `npm ci` →
-`npm run build` → `wrangler d1 migrations apply --remote` → `wrangler deploy` (Worker + built
-PWA together), with `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` as repo secrets. Per-PR
-preview URLs (`wrangler versions upload`) share the production D1 binding, so previews would
-write to real data — only enable them with a separate preview database. Starting on
-`workers.dev`; a custom domain is optional.
+**Sync engine** (`engine.js`, pure over two adapters: `gitlab.js` and `local.js`, IndexedDB):
+the local stores stay the working copy and the views don't know sync exists. A round:
+1. Lists the project's `hours/` tree (one call). A file whose blob id matches the stored one
+   isn't fetched again.
+2. **Three-way merge per record** (`merge.js`) against the base, the file as it was at the
+   last sync (store `hoursSync`, DB v16): only local changed → push; only remote changed →
+   pull; both → **the project wins** and the local version goes on a conflicts list with
+   "use mine" (decided: the repo wins). Deletes go both ways.
+3. **Validation** (`validate.js`) of everything pulled: a day with an unknown code, overlapping
+   or out-of-order segments, bad times, or an open segment that isn't last is refused. It isn't
+   stored locally and isn't pushed over either, and is reported on the sync screen until fixed
+   in the project. A file that isn't JSON is left alone the same way.
+4. One commit with every changed file (`update` actions carry the file's `last_commit_id`, so
+   a concurrent commit makes GitLab refuse it). On that refusal the round starts over,
+   re-reading everything (up to 3 attempts).
+5. Then the pulled records are applied locally in one transaction, skipping any record that
+   changed locally since it was read (that edit is pushed next round, never lost), and the new
+   base is saved.
+6. Safety net: if the project has no Hours files left but this device has synced data, the
+   round refuses ("the repo wins" would otherwise delete everything locally).
 
-**Origin move caveat**: IndexedDB, `localStorage` (including `deviceId` and view prefs) are
-per-origin, so the app on the new domain starts with **empty personal data**. Drive's
-`appDataFolder` is scoped to the OAuth client, not the origin, so the old backups stay visible
-— hence restore (step 1 below) ships before the move. The new origin must also be added to the
-Google OAuth client's authorized JavaScript origins (same client id), and the PWA reinstalled
-on each device. View prefs in `localStorage` aren't in the snapshot and simply reset.
+First connect starts with an empty base, so it **is** the migration: records only on the phone
+go up, records only in the project come down, and on a record in both the project wins.
 
-**Build order**:
-1. **Restore** from Drive (any device's backup) or a local file, plus export to file —
-   *implemented*, see §7 "Drive backup".
-2. **Hosting move**: Worker serving the PWA, new `deploy.yml`, Cloudflare Access; restore
-   personal data on each device from Drive/file.
-3. **Hours online**: D1 schema + migrations, REST API, shared hours logic, online repos,
-   `normalDayHours` server-side, one-time import of existing worklog/projects.
-4. **MCP server** with the Hours tools, OAuth, audit log.
-5. **Work tasks app** (forked from Tasks) + its API and MCP tools.
+**When** (`scheduler.js`): on app start, on returning to the app, on coming back online, 3s
+after any Hours write (the repos call `notifyLocalChange()`), every 5 minutes while visible,
+and "sync now". One round at a time. Hooks reload from IndexedDB when a round pulled something
+(`onHoursDataChanged`). **PR previews never sync**, so a test build can't write real data.
+`hoursSync` is device bookkeeping and is never restored from a backup.
 
-**Still to check**: employer policy on keeping work data in a personal Cloudflare account and
-exposing it to Claude.
+**UI**: a status line under the Hours header ("synced 2m ago", "changes waiting", "offline",
+"n to check") opens the sync screen (`views/hours/sync.jsx`): connect (project + token),
+status and errors, records refused from the project, conflicts with use mine / dismiss, change
+token, disconnect (local data stays).
+
+**The timeline** (decided: the timeline becomes the day's segments, anchored on the hand log):
+Claude reads the day, rebuilds its segments from its sources while keeping the owner's codes,
+segment frame and notes, puts unclear work on "no code yet" with a descriptive note, and
+commits the month file with only that day changed. It marks the day with
+`timeline: { by, at, summary, before }`. `before` is the hand log as it was before the first
+rewrite, kept across later rewrites. The day view shows the marker, the summary and a
+"show hand log" toggle (`views/hours/timeline.jsx`). The week view marks the day. The math
+never reads `timeline`.
+
+**Rules for Claude** (decided; in the README): days in a week with a confirmed booking are
+off-limits. Corrections that balance out a week may be made to other days in unbooked weeks,
+evidence-based, marked and reported, never to make up hours. Claude doesn't touch codes,
+projects, bookings, settings, the summary or the README, never creates codes, and keeps notes
+short and about the work (no copied message content). Its report back includes the week's
+paid vs bookable and the bank, from `summary.json`.
+
+**End-of-day prompt** (Claude Desktop, GitLab connector): *"Build today's timeline for my hours.
+Follow hours/README.md in the GitLab project <owner>/manifest-data."*
+
+**Still open**: employer policy on keeping work-hours data and the derived timeline in a
+personal gitlab.com account. Notes are kept short and about the work to limit what's in there.
+
+#### Superseded: online-only on Cloudflare
+
+The earlier plan (a Cloudflare Worker with `/api/*` for the PWA and `/mcp` for Claude, D1,
+Cloudflare Access, OAuth for the MCP side, moving the PWA's hosting) was shelved and is now
+replaced by the above: it needed a custom MCP connector, which the work laptop's Claude can't
+add, a hosting move that would have reset every device's personal data, and a server to run.
+The Work tasks app it planned was built local-first instead (§7 "Work tasks").
 
 ## 7. Open decisions carried over from prototyping
 
@@ -915,7 +936,7 @@ These came up in the process and were deliberately deferred — listed here so t
 
 - **Hours 2.0 (implemented)**: a ground-up redesign of Hours around
   *weeks* and *booking codes*, replacing the per-day `normalDayHours` flex balance. Still
-  local-first (IndexedDB + Drive snapshot) now that §6.2 is shelved.
+  local-first (IndexedDB + Drive snapshot); since §6.2 "Hours sync", the local stores are the working copy of the gitlab.com project.
   - **Projects and booking codes**: a project has **one or more booking codes**, e.g.
     Blenddata → `internal`; HQPack → `billable`, `unbillable`; Moving Intelligence →
     `billable`, `unbillable`. The booking code is what's booked and what the bank is kept
@@ -1103,9 +1124,9 @@ These came up in the process and were deliberately deferred — listed here so t
       running), so it never silently falls into the gap split.
 
 - **Work tasks (implemented)**: a separate launcher app for work, with different needs from
-  the personal Task manager. Local-first (IndexedDB + Drive snapshot) — the online plan in §6.2
-  is still shelved.
-  - **A fork, not a mode** (as §6.2 decided): its own app (`WorkTasksApp`), stores, hooks and
+  the personal Task manager. Local-first (IndexedDB + Drive snapshot), not synced (§6.2 covers
+  Hours only).
+  - **A fork, not a mode** (as the superseded Cloudflare plan in §6.2 decided): its own app (`WorkTasksApp`), stores, hooks and
     views. Shared with the personal apps: only primitives (`Checkbox`, `TagChip`,
     `ColorPicker`, `Segmented`, `ConfirmDialog`, theme, date helpers). It also reuses Hours'
     UI kit (`views/hours/ui.jsx`) and code-label helpers (`views/hours/codes.js`), because
@@ -1370,5 +1391,5 @@ These came up in the process and were deliberately deferred — listed here so t
    principle: Matrix and Calendar both need to read the *same* task records the Tasks view
    writes, not copies.
 5. ~~GitHub sync: serverless proxy + conflict strategy~~ — superseded by Drive backup (§6.1)
-   for personal data. (The online-only Cloudflare backend for work data, §6.2, is shelved.)
+   for personal data. Hours syncs with a gitlab.com project instead (§6.2 "Hours sync").
 6. Settings + home view, once the rest is stable enough to know what belongs there.
