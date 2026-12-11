@@ -20,8 +20,10 @@ import { ScheduledToggle } from "../components/ScheduledToggle.jsx";
 import { TagChip, TagPickerChip } from "../components/TagChip.jsx";
 import { NAV_HEIGHT } from "../components/NavBar.jsx";
 import { TOPBAR_HEIGHT } from "../components/TopBar.jsx";
+import { SyncStatusLine } from "./SyncView.jsx";
 
-export default function TasksView() {
+// `onOpenSync`: opens the GitLab sync screen (ARCHITECTURE.md §6.2).
+export default function TasksView({ onOpenSync }) {
   const { tags, loading: tagsLoading } = useTags();
   const { tasks, loading: tasksLoading, toggleTask, addTask, removeTask, updateTask } = useTasks();
   const [adding, setAdding] = useState(false);
@@ -236,6 +238,8 @@ export default function TasksView() {
             </div>
           </div>
         </div>
+
+        {onOpenSync && <SyncStatusLine domain="tasks" onOpen={onOpenSync} />}
 
         {/* Tag filter bar */}
         <div

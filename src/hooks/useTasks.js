@@ -3,6 +3,7 @@ import { listTasks, putTask, deleteTask } from "../lib/tasksRepo.js";
 import { getTemplate } from "../lib/templatesRepo.js";
 import { advanceOnce, occurrenceDates } from "../lib/recurrence.js";
 import { parseISODate } from "../lib/dateUtils.js";
+import { onStoresChanged } from "../lib/sync/events.js";
 
 // Completed tasks older than this are purged automatically on load — there's
 // no settings view yet to make this configurable (see ARCHITECTURE.md §7).
@@ -12,20 +13,26 @@ export function useTasks() {
   const [tasks, setTasks] = useState([]);
   const [loading, setLoading] = useState(true);
 
+  // Reloads when a sync pulls task changes in, or a recurring template's
+  // next occurrence is added in the background (ARCHITECTURE.md §6.2).
   useEffect(() => {
     let cancelled = false;
-    listTasks().then((loaded) => {
-      if (cancelled) return;
-      const cutoff = Date.now() - COMPLETED_RETENTION_MS;
-      const expiredIds = new Set(
-        loaded.filter((t) => t.done && t.completedAt && t.completedAt < cutoff).map((t) => t.id)
-      );
-      expiredIds.forEach((id) => deleteTask(id));
-      setTasks(loaded.filter((t) => !expiredIds.has(t.id)));
-      setLoading(false);
-    });
+    const load = () =>
+      listTasks().then((loaded) => {
+        if (cancelled) return;
+        const cutoff = Date.now() - COMPLETED_RETENTION_MS;
+        const expiredIds = new Set(
+          loaded.filter((t) => t.done && t.completedAt && t.completedAt < cutoff).map((t) => t.id)
+        );
+        expiredIds.forEach((id) => deleteTask(id));
+        setTasks(loaded.filter((t) => !expiredIds.has(t.id)));
+        setLoading(false);
+      });
+    load();
+    const off = onStoresChanged(["tasks"], load);
     return () => {
       cancelled = true;
+      off();
     };
   }, []);
 

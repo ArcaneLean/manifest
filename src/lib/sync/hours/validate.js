@@ -1,8 +1,9 @@
 // Shape checks for records pulled from the data project. Claude (or a hand
 // edit) can write anything there; a record that would break the Hours math
 // is refused rather than stored — see merge.js.
+import { ISO_DATE, keyedObject } from "../files.js";
+
 const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
-const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 const toMin = (t) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3));
 
@@ -42,13 +43,12 @@ export function validateDay(day, key, codeIds) {
 
 const KEY_FIELD = { projects: "id", bookingcodes: "id", bookings: "weekStart", hoursSettings: "id" };
 
-// Returns a validator for records of `store`, or one that accepts anything.
-export function validatorFor(store, codeIds) {
-  if (store === "worklog") return (r, key) => validateDay(r, key, codeIds);
-  const field = KEY_FIELD[store];
-  return (r, key) => {
-    if (!r || typeof r !== "object" || Array.isArray(r)) return "not an object";
-    if (String(r[field]) !== key) return `${field} "${r[field]}" doesn't match its key ${key}`;
-    return null;
-  };
+// Returns a validator for records of `store`. Days are checked against the
+// codes this round ends with (`merged.bookingcodes`, merged first).
+export function validatorFor(store, merged = {}) {
+  if (store === "worklog") {
+    const codeIds = new Set((merged.bookingcodes || []).map((c) => c.id));
+    return (r, key) => validateDay(r, key, codeIds);
+  }
+  return (r, key) => keyedObject(r, key, KEY_FIELD[store]);
 }

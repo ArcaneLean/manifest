@@ -15,7 +15,7 @@ import WeekView from "../views/hours/WeekView.jsx";
 import DayView from "../views/hours/DayView.jsx";
 import BookingView from "../views/hours/BookingView.jsx";
 import BankView from "../views/hours/BankView.jsx";
-import SyncView from "../views/hours/sync.jsx";
+import SyncView from "../views/SyncView.jsx";
 import { Page, Header } from "../views/hours/ui.jsx";
 import { NavBar } from "../components/NavBar.jsx";
 import { TopBar } from "../components/TopBar.jsx";

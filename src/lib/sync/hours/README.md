@@ -1,8 +1,10 @@
 # Manifest Hours data
 
-This project holds the work-hours data of the **Manifest** app (the "Hours" app on the owner's
+This folder holds the work-hours data of the **Manifest** app (the "Hours" app on the owner's
 phone). It is the single source of truth: the phone syncs with it, and Claude on the work laptop
-reads and writes it through the GitLab connector.
+reads and writes it through the GitLab connector. The project's other folders (`tasks/`, `ledger/`)
+are the owner's personal apps, with READMEs of their own: an end-of-day timeline never touches them.
+See the project's root `README.md` for how syncing works.
 
 > This README is written by the Manifest app and overwritten on every app update. Don't edit it here.
 
@@ -108,7 +110,8 @@ your report. Never in booked weeks, and never to make up hours.
 
 ### Never
 
-- Edit `codes.json`, `projects.json`, `bookings.json`, `settings.json`, `summary.json` or this README.
+- Edit `codes.json`, `projects.json`, `bookings.json`, `settings.json`, `summary.json` or this README,
+  or anything outside `hours/`.
 - Create new codes. Unknown work is `unassigned`.
 - Change days in a week with a confirmed booking.
 - Delete days or segments the owner logged unless the evidence shows they're wrong (and then say so).

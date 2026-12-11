@@ -1,20 +1,26 @@
 import { useEffect, useState } from "react";
 import { listTags, putTag, deleteTag } from "../lib/tagsRepo.js";
+import { onStoresChanged } from "../lib/sync/events.js";
 
 export function useTags() {
   const [tags, setTags] = useState([]);
   const [loading, setLoading] = useState(true);
 
+  // Reloads when a sync pulls tag changes in (ARCHITECTURE.md §6.2).
   useEffect(() => {
     let cancelled = false;
-    listTags().then((loaded) => {
-      if (!cancelled) {
-        setTags(loaded);
-        setLoading(false);
-      }
-    });
+    const load = () =>
+      listTags().then((loaded) => {
+        if (!cancelled) {
+          setTags(loaded);
+          setLoading(false);
+        }
+      });
+    load();
+    const off = onStoresChanged(["tags"], load);
     return () => {
       cancelled = true;
+      off();
     };
   }, []);
 

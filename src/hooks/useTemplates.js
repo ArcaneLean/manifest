@@ -1,52 +1,32 @@
 import { useEffect, useState } from "react";
 import { listTemplates, putTemplate, deleteTemplate } from "../lib/templatesRepo.js";
-import { listTasks, putTask } from "../lib/tasksRepo.js";
-import { startOfToday } from "../lib/dateUtils.js";
-import { firstOccurrenceOnOrAfter, occurrenceDates } from "../lib/recurrence.js";
+import { ensureAnchor, ensureAllAnchors } from "../lib/templateAnchors.js";
+import { emitDataChanged, onStoresChanged } from "../lib/sync/events.js";
 
-// Ensures a recurring template has exactly one open "anchor" task (the one
-// real, completable Task linked via templateId — see ARCHITECTURE.md §7).
-// Called on template creation, whenever recurring is switched on, and as a
-// self-healing check on load (covers legacy templates and an anchor the
-// user deleted directly). No-op for one-off templates or templates that
-// already have an open anchor. Seeded on the schedule's actual first
-// occurrence on/after today (not always today itself), dated per the
-// template's recurring.dateField.
-async function ensureAnchor(template) {
-  if (!template.recurring) return;
-  const existing = await listTasks();
-  const hasOpenAnchor = existing.some((t) => t.templateId === template.id && !t.done);
-  if (hasOpenAnchor) return;
-  const occDate = firstOccurrenceOnOrAfter(template.recurring, startOfToday());
-  const anchor = {
-    id: crypto.randomUUID(),
-    text: template.text,
-    done: false,
-    urgent: template.urgent,
-    important: template.important,
-    tags: template.tags,
-    ...occurrenceDates(template, occDate),
-    templateId: template.id,
-    createdAt: Date.now(),
-    completedAt: null,
-  };
-  await putTask(anchor);
-}
+// A recurring template keeps exactly one open "anchor" task — see
+// lib/templateAnchors.js. Creating one tells the task hooks to reload.
+const anchor = (template) => ensureAnchor(template).then((t) => t && emitDataChanged(["tasks"]));
 
 export function useTemplates() {
   const [templates, setTemplates] = useState([]);
   const [loading, setLoading] = useState(true);
 
+  // Reloads when a sync pulls template changes in (ARCHITECTURE.md §6.2).
+  // The anchor check runs on the first load as a self-healing pass; after a
+  // sync the scheduler runs it itself.
   useEffect(() => {
     let cancelled = false;
-    listTemplates().then((loaded) => {
-      if (cancelled) return;
-      setTemplates(loaded);
-      setLoading(false);
-      loaded.filter((t) => t.recurring).forEach(ensureAnchor);
-    });
+    const load = () =>
+      listTemplates().then((loaded) => {
+        if (cancelled) return;
+        setTemplates(loaded);
+        setLoading(false);
+      });
+    load().then(() => !cancelled && ensureAllAnchors());
+    const off = onStoresChanged(["templates"], load);
     return () => {
       cancelled = true;
+      off();
     };
   }, []);
 
@@ -61,7 +41,7 @@ export function useTemplates() {
     };
     setTemplates((prev) => [...prev, template]);
     putTemplate(template);
-    if (recurring) ensureAnchor(template);
+    if (recurring) anchor(template);
   };
 
   const removeTemplate = (id) => {
@@ -78,7 +58,7 @@ export function useTemplates() {
     const updated = { ...current, ...updates };
     setTemplates((prev) => prev.map((t) => (t.id === id ? updated : t)));
     putTemplate(updated);
-    if (updated.recurring) ensureAnchor(updated);
+    if (updated.recurring) anchor(updated);
   };
 
   return { templates, loading, addTemplate, removeTemplate, updateTemplate };

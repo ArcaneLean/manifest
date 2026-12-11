@@ -1,12 +1,14 @@
-// Hours sync UI — the status line on the weeks screen and the sync screen
-// (connect, status, conflicts). See ARCHITECTURE.md §6.2 ("Hours sync").
+// GitLab sync UI — the status line (Hours weeks, Task manager, Ledger now)
+// and the sync screen: connect, which apps sync, status, refused records,
+// conflicts. See ARCHITECTURE.md §6.2 ("GitLab sync").
 import { useState } from "react";
-import { COLORS } from "../../theme/colors.js";
-import { useHoursSync } from "../../hooks/useHoursSync.js";
-import { requestSync, connectSync, disconnectSync, resolveConflict } from "../../lib/hoursSync/scheduler.js";
-import { dayLabel, weekLabel } from "../../lib/hours2/week.js";
-import { Page, Header, Section, primaryBtnStyle, secondaryBtnStyle, linkStyle, disabledStyle, timeInputStyle } from "./ui.jsx";
-import { ConfirmDialog } from "../../components/ConfirmDialog.jsx";
+import { COLORS } from "../theme/colors.js";
+import { useSync } from "../hooks/useSync.js";
+import { requestSync, connectSync, disconnectSync, resolveConflict, setDomainEnabled } from "../lib/sync/scheduler.js";
+import { DOMAINS, domainById } from "../lib/sync/domains.js";
+import { Page, Header, Section, primaryBtnStyle, secondaryBtnStyle, linkStyle, disabledStyle, timeInputStyle } from "./hours/ui.jsx";
+import { ConfirmDialog } from "../components/ConfirmDialog.jsx";
+import { Toggle } from "../components/Toggle.jsx";
 
 function ago(ts, now = Date.now()) {
   if (!ts) return "never";
@@ -27,24 +29,32 @@ function statusText(s) {
   return { text: `synced ${ago(s.lastSyncAt)}${s.dirty ? " · changes waiting" : ""}`, color: COLORS.dim };
 }
 
-export function SyncStatusLine({ onOpen }) {
-  const s = useHoursSync();
+// `domain`: the app showing it ("hours" | "tasks" | "ledger"). Shows "off"
+// when that app's sync is switched off.
+export function SyncStatusLine({ domain, onOpen }) {
+  const s = useSync();
   if (!s.available) return null;
-  const { text, color } = statusText(s);
+  const on = s.config && s.config.domains.includes(domain);
+  const { text, color } = on ? statusText(s) : { text: s.config ? "off for this app" : "off — keep it in a GitLab project", color: COLORS.dim };
   return (
     <div onClick={onOpen} style={{ padding: "8px 20px", fontSize: "11px", color, borderBottom: `1px solid ${COLORS.border}`, cursor: "pointer", display: "flex", justifyContent: "space-between" }}>
-      <span>sync: {s.config ? text : "off — keep Hours in a GitLab project"}</span>
+      <span>sync: {text}</span>
       <span style={{ color: COLORS.dim }}>→</span>
     </div>
   );
 }
 
+// Conflicts from before other apps synced have no `domain`: they're Hours'.
+const domainOf = (item) => domainById(item.domain || "hours");
+
 function recordLabel(c) {
-  if (c.store === "worklog") return dayLabel(c.key);
-  if (c.store === "bookings") return `booking ${weekLabel(c.key)}`;
-  if (c.store === "bookingcodes") return `code ${c.local?.name || c.key}`;
-  if (c.store === "projects") return `project ${c.local?.name || c.key}`;
-  return "settings";
+  const d = domainOf(c);
+  return d ? d.recordLabel(c.store, c.key, c.local) : c.key;
+}
+
+function invalidLabel(v) {
+  const d = domainOf(v);
+  return v.key && d && v.store ? d.recordLabel(v.store, v.key, null) : v.path;
 }
 
 const inputStyle = { ...timeInputStyle, width: "100%", boxSizing: "border-box", fontSize: "12.5px", marginTop: "4px" };
@@ -57,9 +67,9 @@ function ConnectForm({ initial, onDone }) {
   return (
     <Section label="connect">
       <div style={{ fontSize: "11.5px", color: COLORS.dim, lineHeight: 1.5, marginBottom: "12px" }}>
-        Keeps Hours in a private gitlab.com project, so Claude on the work laptop can read it and write the day's
-        timeline into it. The first sync uploads this device's Hours; where the project already has a record, the
-        project's version wins.
+        Keeps Hours, Task manager and Ledger in a private gitlab.com project (each in its own folder), so Claude
+        can read and edit them through the GitLab connector. The first sync uploads this device's data; where the
+        project already has a record, the project's version wins. Choose which apps sync after connecting.
       </div>
       <label style={{ fontSize: "11px", color: COLORS.dim }}>
         project (owner/name)
@@ -91,17 +101,53 @@ function ConnectForm({ initial, onDone }) {
   );
 }
 
+function AppsSection({ s }) {
+  const [busy, setBusy] = useState(null);
+  return (
+    <Section label="apps">
+      <div style={{ fontSize: "11px", color: COLORS.dim, marginBottom: "10px", lineHeight: 1.5 }}>
+        Everyone with access to the project sees every folder in it. Switching an app on uploads what's only on
+        this device and downloads what's only in the project; switching it off stops syncing it and leaves both
+        copies as they are.
+      </div>
+      {DOMAINS.map((d) => {
+        const on = s.config.domains.includes(d.id);
+        return (
+          <div key={d.id} style={{ display: "flex", alignItems: "center", gap: "10px", marginBottom: "10px", fontSize: "12.5px" }}>
+            <span style={{ flex: 1 }}>
+              {d.label} <span style={{ fontSize: "11px", color: COLORS.dim }}>{d.dir}/</span>
+            </span>
+            <div style={{ width: "110px" }}>
+              <Toggle
+                value={on}
+                leftLabel="off"
+                rightLabel={busy === d.id ? "…" : "on"}
+                onChange={async (v) => {
+                  if (busy !== null || v === on) return;
+                  setBusy(d.id);
+                  await setDomainEnabled(d.id, v);
+                  setBusy(null);
+                }}
+              />
+            </div>
+          </div>
+        );
+      })}
+    </Section>
+  );
+}
+
 export default function SyncView() {
-  const s = useHoursSync();
+  const s = useSync();
   const [confirmOff, setConfirmOff] = useState(false);
   const [reconnect, setReconnect] = useState(false);
 
   if (!s.available)
     return (
       <Page>
-        <Header title="~/hours/sync" sub="not available in PR previews" />
+        <Header title="~/sync" sub="not available in PR previews" />
         <Section>
-          <div style={{ fontSize: "12px", color: COLORS.dim }}>Previews never sync, so a test build can't touch the real Hours data.</div>
+          <div style={{ fontSize: "12px", color: COLORS.dim }}>Previews never sync, so a test build can't touch the real data.</div>
         </Section>
       </Page>
     );
@@ -112,7 +158,7 @@ export default function SyncView() {
 
   return (
     <Page>
-      <Header title="~/hours/sync" sub={connected ? s.config.project : "not connected"} />
+      <Header title="~/sync" sub={connected ? s.config.project : "not connected"} />
       {!connected && <ConnectForm initial={s.config} onDone={() => setReconnect(false)} />}
       {connected && (
         <>
@@ -133,7 +179,7 @@ export default function SyncView() {
               </div>
               {invalid.map((v, i) => (
                 <div key={i} style={{ fontSize: "12px", marginBottom: "6px", lineHeight: 1.4 }}>
-                  <span style={{ color: COLORS.amber }}>{v.key ? dayLabelSafe(v.key) : v.path}</span> <span style={{ color: COLORS.dim }}>{v.error}</span>
+                  <span style={{ color: COLORS.amber }}>{invalidLabel(v)}</span> <span style={{ color: COLORS.dim }}>{v.error}</span>
                 </div>
               ))}
             </Section>
@@ -156,6 +202,8 @@ export default function SyncView() {
             </Section>
           )}
 
+          <AppsSection s={s} />
+
           <Section>
             <div style={{ display: "flex", gap: "8px" }}>
               <button style={secondaryBtnStyle} onClick={() => setReconnect(true)}>change token</button>
@@ -167,7 +215,7 @@ export default function SyncView() {
       {confirmOff && (
         <ConfirmDialog
           title="disconnect sync?"
-          message="Stops syncing Hours with the project. Hours on this device stays as it is; the project keeps its copy."
+          message="Stops syncing with the project. The data on this device stays as it is; the project keeps its copy."
           confirmLabel="disconnect"
           onConfirm={async () => {
             setConfirmOff(false);
@@ -178,8 +226,4 @@ export default function SyncView() {
       )}
     </Page>
   );
-}
-
-function dayLabelSafe(key) {
-  return /^\d{4}-\d{2}-\d{2}$/.test(key) ? dayLabel(key) : key;
 }

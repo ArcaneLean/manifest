@@ -1,7 +1,10 @@
 import { describe, it, expect } from "vitest";
 import { mergeFile } from "./merge.js";
-import { recordsToFiles, serializeFile, storeForPath, sameRecord } from "./layout.js";
-import { validateDay } from "./validate.js";
+import { serializeFile, sameRecord } from "./files.js";
+import { validateDay } from "./hours/validate.js";
+import { hoursDomain } from "./hours/index.js";
+import { ledgerDomain } from "./ledger/index.js";
+import { tasksDomain } from "./tasks/index.js";
 
 const day = (date, extra = {}) => ({ date, segments: [], ...extra });
 
@@ -54,6 +57,7 @@ describe("mergeFile", () => {
 
 describe("layout", () => {
   it("groups worklog by month and other stores into one file each", () => {
+    const { recordsToFiles, storeForPath } = hoursDomain;
     const files = recordsToFiles({
       worklog: [day("2026-11-30"), day("2026-12-01")],
       bookingcodes: [{ id: "c1" }],
@@ -64,6 +68,20 @@ describe("layout", () => {
     expect(storeForPath("hours/bookings.json")).toBe("bookings");
     expect(storeForPath("hours/summary.json")).toBe(null);
     expect(storeForPath("hours/worklog/notes.json")).toBe(null);
+    expect(storeForPath("tasks/tasks.json")).toBe(null);
+  });
+
+  it("splits ledger balances and actuals per year", () => {
+    const { recordsToFiles, storeForPath } = ledgerDomain;
+    const files = recordsToFiles({
+      finBalances: [{ key: "2025-12|a", month: "2025-12" }, { key: "2026-01|a", month: "2026-01" }],
+      finActuals: [{ key: "2026-01|l", month: "2026-01" }],
+      finAccounts: [{ id: "a" }],
+    });
+    expect(Object.keys(files).sort()).toEqual(["ledger/accounts.json", "ledger/actuals/2026.json", "ledger/balances/2025.json", "ledger/balances/2026.json"]);
+    expect(storeForPath("ledger/balances/2026.json")).toBe("finBalances");
+    expect(storeForPath("ledger/summary.json")).toBe(null);
+    expect(tasksDomain.storeForPath("tasks/templates.json")).toBe("templates");
   });
 
   it("serializes deterministically", () => {

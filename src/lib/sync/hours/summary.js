@@ -2,11 +2,11 @@
 // every sync so Claude can read the bank and week totals instead of
 // re-deriving the Hours math from the raw files. Same pure hours2 modules the
 // views use, so the numbers always match the app. See ARCHITECTURE.md §6.2.
-import { DEFAULT_SETTINGS, summarizeWeek, earnedForWeek } from "../hours2/summary.js";
-import { weekStartOf, addWeeks, isoWeekNumber } from "../hours2/week.js";
-import { bankByCode, isConfirmed, isStale, countsForBank } from "../hours2/bank.js";
-import { bookedByCode } from "../hours2/booking.js";
-import { sumValues } from "../hours2/day.js";
+import { DEFAULT_SETTINGS, summarizeWeek, earnedForWeek } from "../../hours2/summary.js";
+import { weekStartOf, addWeeks, isoWeekNumber } from "../../hours2/week.js";
+import { bankByCode, isConfirmed, isStale, countsForBank } from "../../hours2/bank.js";
+import { bookedByCode } from "../../hours2/booking.js";
+import { sumValues } from "../../hours2/day.js";
 
 export const SUMMARY_WEEKS = 6;
 

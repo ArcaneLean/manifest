@@ -9,6 +9,7 @@ import MonthView from "../views/ledger/MonthView.jsx";
 import PlanView from "../views/ledger/PlanView.jsx";
 import { DebtsView, DebtView } from "../views/ledger/DebtsView.jsx";
 import { LineSheet } from "../views/ledger/LineSheet.jsx";
+import SyncView from "../views/SyncView.jsx";
 import { HiddenContext } from "../views/ledger/ui.jsx";
 import { Page, Header } from "../views/hours/ui.jsx";
 import { NavBar } from "../components/NavBar.jsx";
@@ -56,8 +57,8 @@ export default function LedgerApp({ onHome }) {
     else if (tab !== "now") setTab("now");
     else onHome();
   };
-  const crumb = route?.view === "month" ? monthLabel(route.month) : route?.view === "debt" ? store.debts.find((d) => d.id === route.debtId)?.name : null;
-  const title = ["ledger", tab === "now" && !route ? null : route?.view === "month" ? "months" : tab, crumb].filter(Boolean).join(" / ");
+  const crumb = route?.view === "month" ? monthLabel(route.month) : route?.view === "debt" ? store.debts.find((d) => d.id === route.debtId)?.name : route?.view === "sync" ? "sync" : null;
+  const title = ["ledger", (tab === "now" && !route) || route?.view === "sync" ? null : route?.view === "month" ? "months" : tab, crumb].filter(Boolean).join(" / ");
   const props = { store, go, replace, back, onOpenLine: setEditingLine };
 
   let content;
@@ -69,6 +70,7 @@ export default function LedgerApp({ onHome }) {
     );
   else if (route?.view === "month") content = <MonthView key={route.month} month={route.month} {...props} />;
   else if (route?.view === "debt") content = <DebtView debtId={route.debtId} {...props} />;
+  else if (route?.view === "sync") content = <SyncView />;
   else if (tab === "months") content = <MonthsView {...props} />;
   else if (tab === "plan") content = <PlanView {...props} />;
   else if (tab === "debts") content = <DebtsView {...props} />;

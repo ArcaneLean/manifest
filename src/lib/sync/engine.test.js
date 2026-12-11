@@ -1,8 +1,15 @@
 import { describe, it, expect } from "vitest";
-import { syncHours } from "./engine.js";
-import { buildSummary } from "./summary.js";
+import { syncAll } from "./engine.js";
 import { fakeRemote, fakeLocal } from "./testing.js";
-import { serializeFile } from "./layout.js";
+import { serializeFile } from "./files.js";
+import { hoursDomain } from "./hours/index.js";
+import { tasksDomain } from "./tasks/index.js";
+import { ledgerDomain } from "./ledger/index.js";
+
+// The domains without the app-owned README/summary, unless a test asks for them.
+const bare = (d) => ({ ...d, readme: undefined, buildSummary: undefined });
+const HOURS = bare(hoursDomain);
+const FULL = { domains: [{ ...hoursDomain, readme: "# hi\n" }] };
 
 const CODE = { id: "c1", projectId: "p1", name: "billable", code: "", archived: false };
 const PROJECT = { id: "p1", name: "HQPack", color: "#fff" };
@@ -13,14 +20,14 @@ const DEC = "hours/worklog/2026-12.json";
 function setup(localStores, remoteFiles) {
   const remote = fakeRemote(remoteFiles);
   const local = fakeLocal({ projects: [PROJECT], bookingcodes: [CODE], ...localStores });
-  const run = (extra = {}) => syncHours({ remote, local, todayISO: "2026-12-10", ...extra });
+  const run = (extra = {}) => syncAll({ remote, local, todayISO: "2026-12-10", domains: [HOURS], ...extra });
   return { remote, local, run };
 }
 
-describe("syncHours", () => {
+describe("syncAll · hours", () => {
   it("first connect uploads everything in one commit", async () => {
     const { remote, run } = setup({ worklog: [day("2026-12-09", [seg("09:00", "17:00")]), day("2026-11-03", [])] });
-    const res = await run({ readme: "# hi\n", buildSummary });
+    const res = await run(FULL);
     expect(remote.commits).toHaveLength(1);
     expect(Object.keys(remote.files).sort()).toEqual([
       "hours/README.md",
@@ -37,9 +44,9 @@ describe("syncHours", () => {
 
   it("does nothing on a second round with no changes", async () => {
     const { remote, run } = setup({ worklog: [day("2026-12-09", [seg("09:00", "17:00")])] });
-    await run({ readme: "# hi\n", buildSummary });
+    await run(FULL);
     const fetches = remote.calls.getFile;
-    const res = await run({ readme: "# hi\n", buildSummary });
+    const res = await run(FULL);
     expect(remote.commits).toHaveLength(1);
     expect(remote.calls.getFile).toBe(fetches);
     expect(res).toMatchObject({ pushed: [], pulled: 0, conflicts: [], invalid: [] });
@@ -132,11 +139,11 @@ describe("syncHours", () => {
 
   it("rewrites the summary only when its numbers change", async () => {
     const { remote, local, run } = setup({ worklog: [day("2026-12-09", [seg("09:00", "12:00")])] });
-    await run({ buildSummary });
-    await run({ buildSummary });
+    await run({ domains: [{ ...HOURS, buildSummary: hoursDomain.buildSummary }] });
+    await run({ domains: [{ ...HOURS, buildSummary: hoursDomain.buildSummary }] });
     expect(remote.commits).toHaveLength(1);
     local.set("worklog", day("2026-12-09", [seg("09:00", "13:00")]));
-    await run({ buildSummary });
+    await run({ domains: [{ ...HOURS, buildSummary: hoursDomain.buildSummary }] });
     expect(remote.commits).toHaveLength(2);
     const week = remote.json("hours/summary.json").weeks[0];
     expect(week).toMatchObject({ weekStart: "2026-12-07", status: "current", paidMinutes: 240, loggedMinutes: 240 });

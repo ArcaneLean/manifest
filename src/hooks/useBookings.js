@@ -1,12 +1,12 @@
 import { useEffect, useState } from "react";
-import { onHoursDataChanged } from "../lib/hoursSync/events.js";
+import { onStoresChanged } from "../lib/sync/events.js";
 import { listBookings, putBooking, deleteBooking } from "../lib/bookingsRepo.js";
 
 export function useBookings() {
   const [bookings, setBookings] = useState({});
   const [loading, setLoading] = useState(true);
 
-  // Reloads when a Hours sync pulls changes in (ARCHITECTURE.md §6.2).
+  // Reloads when a sync pulls changes in (ARCHITECTURE.md §6.2).
   useEffect(() => {
     let cancelled = false;
     const load = () =>
@@ -16,7 +16,7 @@ export function useBookings() {
         setLoading(false);
       });
     load();
-    const off = onHoursDataChanged(load);
+    const off = onStoresChanged(["bookings"], load);
     return () => {
       cancelled = true;
       off();

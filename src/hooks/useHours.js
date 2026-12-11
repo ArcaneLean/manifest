@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { onHoursDataChanged } from "../lib/hoursSync/events.js";
+import { onStoresChanged } from "../lib/sync/events.js";
 import { listWorklog, putWorklogEntry, deleteWorklogEntry } from "../lib/hoursRepo.js";
 import { shouldKeepDay, openSegment, withNote, withPick, assignSegments } from "../lib/hours2/day.js";
 
@@ -12,7 +12,7 @@ export function useHours() {
   const [worklog, setWorklog] = useState({});
   const [loading, setLoading] = useState(true);
 
-  // Reloads when a Hours sync pulls changes in (ARCHITECTURE.md §6.2).
+  // Reloads when a sync pulls changes in (ARCHITECTURE.md §6.2).
   useEffect(() => {
     let cancelled = false;
     const load = () =>
@@ -22,7 +22,7 @@ export function useHours() {
         setLoading(false);
       });
     load();
-    const off = onHoursDataChanged(load);
+    const off = onStoresChanged(["worklog"], load);
     return () => {
       cancelled = true;
       off();

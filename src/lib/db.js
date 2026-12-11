@@ -186,7 +186,9 @@ export function getDB() {
         // v16: Hours sync with the GitLab data project — see ARCHITECTURE.md
         // §6.2 ("Hours sync"). Each synced file's last-synced content (the
         // merge base), blob id and last commit, plus the list of conflicts
-        // the project won. Device-local bookkeeping, never restored.
+        // the project won. Device-local bookkeeping, never restored. Kept its
+        // name when Task manager and Ledger started syncing too (§6.2
+        // "GitLab sync"): it holds their files as well.
         ensureStore(db, "hoursSync", { keyPath: "id" });
         if (db.objectStoreNames.contains("weatherCache")) db.deleteObjectStore("weatherCache");
         db.createObjectStore("weatherCache", { keyPath: "key" });
