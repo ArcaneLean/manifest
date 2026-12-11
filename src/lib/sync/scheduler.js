@@ -1,19 +1,21 @@
-// When Hours syncs, and the status the UI shows — see ARCHITECTURE.md §6.2
-// ("Hours sync"). Syncs on start, on returning to the app, on coming back
-// online, a few seconds after any local Hours edit, every few minutes while
-// visible, and on "sync now". One round at a time; a request during a round
-// runs another one after it.
+// When the GitLab sync runs, and the status the UI shows — see
+// ARCHITECTURE.md §6.2 ("GitLab sync"). Syncs on start, on returning to the
+// app, on coming back online, a few seconds after any local edit of synced
+// data, every few minutes while visible, and on "sync now". One round at a
+// time; a request during a round runs another one after it. Each round
+// covers every domain (Hours, Task manager, Ledger) switched on.
 //
 // The token lives in localStorage, never IndexedDB, so it can't end up in a
 // backup export. PR previews never sync: they'd write to the real data.
+// (The storage keys still say "hours": they date from when only Hours synced.)
 import { IS_PREVIEW, storageKey } from "../channel.js";
 import { toISO } from "../dateUtils.js";
 import { createGitLabClient } from "./gitlab.js";
-import { syncHours } from "./engine.js";
-import { buildSummary } from "./summary.js";
-import { idbLocal, readConflicts, writeConflicts, clearSyncState, restoreRecord } from "./local.js";
+import { syncAll } from "./engine.js";
+import { DOMAINS, DOMAIN_IDS, ROOT_README, domainById } from "./domains.js";
+import { idbLocal, readConflicts, writeConflicts, clearSyncState, forgetDomainState, restoreRecord } from "./local.js";
 import { on, emit } from "./events.js";
-import README from "./dataReadme.md?raw";
+import { ensureAllAnchors } from "../templateAnchors.js";
 
 const CONFIG_KEY = storageKey("manifest.hours.sync");
 const LAST_KEY = storageKey("manifest.hours.sync.last");
@@ -39,10 +41,15 @@ const writeJSON = (key, v) => {
   } catch {}
 };
 
+// { project, token, domains: [ids switched on] }. A config from before the
+// switches existed has every domain on.
 export function getSyncConfig() {
   const c = readJSON(CONFIG_KEY, null);
-  return c && c.project && c.token ? c : null;
+  if (!c || !c.project || !c.token) return null;
+  return { ...c, domains: Array.isArray(c.domains) ? c.domains.filter((id) => DOMAIN_IDS.includes(id)) : DOMAIN_IDS };
 }
+
+const enabledDomains = (config) => DOMAINS.filter((d) => config.domains.includes(d.id));
 
 let status = {
   state: "off", // off | idle | syncing | offline | error
@@ -72,13 +79,16 @@ async function round() {
   setStatus({ state: "syncing" });
   editsDuringRound = false;
   try {
-    const result = await syncHours({
+    const result = await syncAll({
       remote: createGitLabClient(config),
       local: idbLocal,
-      readme: README,
-      buildSummary,
+      domains: enabledDomains(config),
+      rootReadme: ROOT_README,
       todayISO: toISO(new Date()),
     });
+    // A recurring task completed elsewhere (Claude, another device) gets its
+    // next occurrence here, as completing it in the app would have.
+    if (result.pulledStores.some((s) => s === "tasks" || s === "templates")) await ensureAllAnchors();
     let conflicts = await readConflicts();
     if (result.conflicts.length) {
       const at = Date.now();
@@ -114,7 +124,7 @@ export function requestSync() {
 let started = false;
 
 // Wires the triggers up once, at app start.
-export function startHoursSync() {
+export function startSync() {
   if (started || !SYNC_AVAILABLE) return;
   started = true;
   readConflicts()
@@ -139,10 +149,10 @@ export function startHoursSync() {
 }
 
 // Connecting starts from a clean sync state: the first round uploads this
-// device's Hours (records only here), downloads the project's (records only
+// device's data (records only here), downloads the project's (records only
 // there), and lets the project win where both have the same record.
-export async function connectSync({ project, token }) {
-  const config = { project: project.trim().replace(/^https?:\/\/gitlab\.com\//, "").replace(/\/+$/, ""), token: token.trim() };
+export async function connectSync({ project, token, domains = getSyncConfig()?.domains || DOMAIN_IDS }) {
+  const config = { project: project.trim().replace(/^https?:\/\/gitlab\.com\//, "").replace(/\/+$/, ""), token: token.trim(), domains };
   if (running) await running;
   await clearSyncState();
   writeJSON(CONFIG_KEY, config);
@@ -150,7 +160,25 @@ export async function connectSync({ project, token }) {
   return requestSync();
 }
 
-// Stops syncing. Local Hours data stays as it is.
+// Switches one domain's sync on or off. Off forgets its sync state (and its
+// conflicts), so switching it on again works like a first connect for it:
+// records only here go up, records only there come down, the project wins
+// where both have one. Neither touches the data on either side.
+export async function setDomainEnabled(id, enabled) {
+  const config = getSyncConfig();
+  const domain = domainById(id);
+  if (!config || !domain) return;
+  if (running) await running;
+  const domains = DOMAIN_IDS.filter((d) => (d === id ? enabled : config.domains.includes(d)));
+  await forgetDomainState(domain.dir);
+  const conflicts = status.conflicts.filter((c) => (c.domain || "hours") !== id);
+  await writeConflicts(conflicts);
+  writeJSON(CONFIG_KEY, { ...config, domains });
+  setStatus({ conflicts, lastResult: null });
+  return requestSync();
+}
+
+// Stops syncing. Local data stays as it is.
 export async function disconnectSync() {
   if (running) await running;
   writeJSON(CONFIG_KEY, null);

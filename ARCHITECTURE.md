@@ -9,10 +9,11 @@ Purpose: single source of truth to hand to Claude Code when scaffolding the real
   falls out for free by being a PWA rather than a native app.
 - Local-first for personal data: the personal apps must be fully usable offline. IndexedDB is
   the source of truth on-device, not a cache in front of a server.
-- Hours is the exception: its single source of truth is a private **gitlab.com project**
-  that the phone syncs with and Claude on the work laptop reads and writes (the end-of-day
-  timeline) through the GitLab connector — see §6.2 "Hours sync". The phone keeps a local
-  copy, so Hours still works offline. (The earlier Cloudflare Worker + D1 plan is superseded.)
+- Hours, Task manager and Ledger are the exception: their single source of truth is a private
+  **gitlab.com project** (one folder per app) that the phone syncs with and Claude reads and
+  writes through the GitLab connector (Hours: the end-of-day timeline; tasks and ledger:
+  questions and edits on request) — see §6.2 "GitLab sync". The phone keeps a local copy, so
+  they still work offline. (The earlier Cloudflare Worker + D1 plan is superseded.)
 - FOSS/self-hosted orientation — avoid vendor lock-in where reasonable.
 - No home-screen widgets: confirmed PWAs can't do this on Android or iOS today. A native
   companion widget is a separate, later decision if ever wanted — not part of this build.
@@ -27,13 +28,13 @@ Purpose: single source of truth to hand to Claude Code when scaffolding the real
 |---|---|---|
 | UI | React, installable PWA | single codebase, works on Android + any desktop browser |
 | Local storage | IndexedDB | source of truth, offline-first, survives reload |
-| Hosting | GitHub Pages, auto-deployed from `main` by GitHub Actions, plus a preview of every open PR at `preview/pr-<n>/` (§7, "PR previews") | no hosting move: Hours sync (§6.2) needs no server of its own |
+| Hosting | GitHub Pages, auto-deployed from `main` by GitHub Actions, plus a preview of every open PR at `preview/pr-<n>/` (§7, "PR previews") | no hosting move: the GitLab sync (§6.2) needs no server of its own |
 | Android app | A tiny WebView wrapper (`android/`) that loads the live Pages site and can't go anywhere else (§7, "Android wrapper") | an installed PWA needs a browser on the phone, and the point is not to have one. Loading the live site keeps updates going through Pages |
-| Hours backend | A private gitlab.com project of JSON files, synced from the PWA over the GitLab REST API; Claude uses the GitLab connector (§6.2 "Hours sync") | no server to run, history = audit log + undo, the work laptop's Claude already reaches gitlab.com. Replaces the Cloudflare Worker + D1 plan |
+| Hours / Task manager / Ledger backend | A private gitlab.com project of JSON files (`hours/`, `tasks/`, `ledger/`), synced from the PWA over the GitLab REST API; Claude uses the GitLab connector (§6.2 "GitLab sync") | no server to run, history = audit log + undo, the work laptop's Claude already reaches gitlab.com. Replaces the Cloudflare Worker + D1 plan |
 | Updates | Service worker, checked on load, on returning to the foreground and hourly | detects new deployed assets, prompts refresh — no separate release/versioning step needed. The foreground/hourly check (`UpdatePrompt.jsx`) is because an installed app on Android can stay alive for days without a navigation |
 | Tests / CI | Vitest (+ `fake-indexeddb` for DB migration tests); `ci.yml` runs `npm test` + build on every PR, `deploy.yml` runs `npm test` before deploying | a failing test blocks the deploy — added with Hours 2.0, whose bank math and data migration are the riskiest code in the app |
 | Sync/backup (personal) | Manual whole-dataset JSON export / restore — as a file or via the clipboard (§7, "Drive backup" → "Restore + export") | ~~per-device snapshot pushed to Google Drive~~ — archived along with Google Calendar sync: unused, and Google sign-in doesn't work in the Android wrapper's WebView anyway |
-| Conflict handling | Personal data: N/A — deliberately not sync. Hours: three-way merge per record, the project wins (§6.2) | personal data: each device only ever writes its own file, restore is a manual replace, never a merge |
+| Conflict handling | Other personal data: N/A — deliberately not sync. Hours, Task manager, Ledger: three-way merge per record, the project wins (§6.2) | personal data: each device only ever writes its own file, restore is a manual replace, never a merge |
 
 ## 3. Visual language ("Terminal Log" theme)
 
@@ -135,14 +136,17 @@ interface BookingCode {        // `bookingcodes` store
   name: string;                // "billable", "unbillable", "internal", "default"
   code?: string;               // the employer system's code, for reference
   archived?: boolean;          // used codes are archived, never deleted
+  labels?: { label: string; name?: string; maxWeekMin?: number }[]; // employer labels booked on this code, e.g. 320 (§6.2 "Hours with Claude")
 }
 
 interface WeekBooking {        // `bookings` store, keyed by weekStart (Monday ISO)
   weekStart: string;
-  lines: { date: string; codeId: string; minutes: number }[]; // quarter hours (older bookings: whole minutes), 8h/workday
+  lines: { date: string; codeId: string; minutes: number; label?: string; note?: string }[]; // quarter hours (older bookings: whole minutes), 8h/workday
   gapMode: { kind: "proportional" } | { kind: "single"; codeId: string };
   earned: Record<string, number>; // codeId -> minutes, snapshot at confirm time
   confirmedAt: number;
+  bankAfter?: Record<string, number>; // bank per code after this week (bookings by the calculator)
+  by?: string;                 // "claude"
 }
 
 interface HoursSettings {      // `hoursSettings` store, single row id "settings"
@@ -304,10 +308,10 @@ each app owns its own internal navigation and is otherwise independent.
 |---|---|---|---|
 | Task manager | Tasks, Templates, Recurring, Tags | bottom tab bar (4 tabs) | all lenses over the *same* task/template/tag store — not separate data, so they're bundled behind one app rather than separate launcher tiles. Matrix and Calendar *(archived)* — see below — were part of this set; Templates was later split into Templates (one-off) and Recurring — see §7 |
 | Countdowns | Countdowns | none (single view) | yearly recurrence, `[042]`-style counter |
-| Hours | Weeks → Week → Day, Booking, Bank; Projects | 2-tab switch (weeks/projects) + drill-down stack | office arrive/leave + clock in/out per booking code, weekly bookings, per-code bank — see §7 "Hours 2.0" |
+| Hours | Weeks → Week → Day, Booking, Bank; Projects (codes) | 2-tab switch (weeks/projects) + drill-down stack | **read-only** view of the hours Claude keeps (§6.2 "Hours with Claude"): days, weekly bookings, per-code bank — see §7 "Hours 2.0" |
 | Day Planner *(archived)* | Day Planner | none (single view) | day plan assembled from tasks/habits/day shapes, for today or any other day — see §7. Unwired from the launcher/`App.jsx` (unused in practice); code and IndexedDB stores (`dayshapes`, `dayoverrides`, `dayplans`) left in place rather than deleted, in case it's revisited |
 | Habits | Habits | none (single view) | tracked habits, streak/frequency heatmap, quick-log + backfill |
-| Work tasks | Now, Projects (→ project), Board, Log | bottom tab bar (4 tabs) + project drill-down | separate from the personal Task manager (a fork, not a mode); projects link to Hours booking codes and a task can start the Hours clock — see §7 "Work tasks" |
+| Work tasks | Now, Projects (→ project), Board, Log | bottom tab bar (4 tabs) + project drill-down | separate from the personal Task manager (a fork, not a mode); projects link to Hours booking codes and show time logged on a task — see §7 "Work tasks" |
 | Shortlist | Shortlist | 3-tab switch (won't/could/want) | won't-do/could-do/want-to-do triage over the *same* task+habit+one-off-template records — see §7 "Shortlist" |
 | Ledger | Now, Months (→ month), Plan, Debts (→ debt) | bottom tab bar (4 tabs) + drill-down | personal accounting: assets, debts, monthly bank category totals, expected income/expenses and per-debt prognosis — see §7 "Ledger" |
 | Hobbies | Now, Next, Ideas, Done | bottom tab bar (4 tabs) | entertainment / hobby project tracker: what's on the go, the queue, ideas, and the record; each entry has a free-text "where I am" and its own items (planned work, features, books of a series) — see §7 "Hobbies" |
@@ -324,7 +328,7 @@ each app owns its own internal navigation and is otherwise independent.
 | Recurring | templates, tasks, tags | tasks (the recurring anchor lifecycle), templates | recurring templates only — split from the old combined Templates view, see §7 |
 | Tags | tags | tags | CRUD, 8-color curated palette |
 | Hours (weeks/week/day/booking/bank) | worklog, projects, bookingcodes, bookings, hoursSettings | worklog, bookings, hoursSettings | `src/views/hours/`; all Hours data loaded once in `HoursApp` and passed down |
-| Projects | projects, bookingcodes (+ worklog/bookings to tell which codes are used) | projects, bookingcodes | CRUD, 8-color curated palette (same `ColorPicker`/palette as Tags), plus each project's booking codes |
+| Projects (Hours) | projects, bookingcodes | — | read-only list of projects and their codes with labels (`views/hours/CodesView.jsx`); the editor (`ProjectsView`) was removed when Hours became read-only |
 | Work (now/projects/board/log) | workTasks, workProjects, workTags, worklog, projects, bookingcodes | workTasks, workProjects, workTags, worklog (start/stop working) | `src/views/work/`; all data loaded once in `WorkTasksApp` and passed down, like Hours |
 | Ledger (now/months/month/plan/debts) | finAccounts, finBalances, finLines, finActuals, finMonths, finDebts | same | `src/views/ledger/`; all data loaded once in `LedgerApp` and passed down, like Hours |
 | Hobbies (now/next/ideas/done) | pursuits | pursuits | `src/views/hobbies/`; loaded once in `HobbiesApp` and passed down, like Work |
@@ -339,7 +343,9 @@ since several views already depend on the *same* underlying task records.
 ### 6.1 Personal data (unchanged)
 
 - IndexedDB is the only thing the personal apps (Task manager, Countdowns, Habits, Shortlist,
-  Weather, Ledger, Hobbies) read/write during normal use.
+  Weather, Ledger, Hobbies) read/write during normal use. Task manager and Ledger also sync
+  with the GitLab data project (§6.2) when that's switched on; their views still only read
+  IndexedDB.
 - Periodically (or on-demand), a full snapshot is pushed to Google Drive — one file per
   device, not one shared file, so this is **backup, not cross-device sync**: opening the app
   on a second device does not pull the first device's data. This was a deliberate choice over
@@ -350,13 +356,19 @@ since several views already depend on the *same* underlying task records.
 - The original GitHub-repo-via-serverless-proxy plan was superseded by Drive specifically
   because Drive tokens are safe to hold client-side, unlike a GitHub PAT.
 
-### 6.2 Hours sync: a gitlab.com project as the single source of truth
+### 6.2 GitLab sync: a gitlab.com project as the single source of truth
+
+Started with Hours (below), then extended to the **Task manager** and **Ledger**, so Claude can
+answer questions about tasks and money and edit them on request the same way it writes the
+Hours timeline. Each app is a *domain* with its own top-level folder in one project, one
+connection (project + token) and one commit per sync round for all of them.
 
 **Why**: the end-of-day workflow on the work laptop (ActivityTracker running all day, then
 Claude building a detailed timeline of the day from it plus the day's Claude chats, calendar,
 mail and Slack) should land in Hours, so the week's bookings are made from it and the bank ends
 up right. That needs one copy of Hours that both the phone and the work laptop's Claude can
-read and write.
+read and write. The same holds for "add a task", "what's due this week", "enter November's
+balances" or "how did last month compare to plan" from any Claude with the GitLab connector.
 
 **Why GitLab** (decided over the earlier Cloudflare Worker + D1 plan, kept below as history):
 Claude Desktop on the work laptop already has the GitLab connector for gitlab.com; custom
@@ -364,7 +376,7 @@ connectors are locked down there, so a self-hosted MCP server is out. A private 
 needs no server, every change is a commit (audit log and undo for free), and gitlab.com's API
 answers browser calls from any origin (CORS `*`) with a token, so the PWA talks to it
 directly. The official GitLab MCP server has `get_repository_file`, `list_repository_tree` and
-`add_commit`, which is all the timeline needs.
+`add_commit`, which is all Claude needs.
 
 **Setup**: a private project in the owner's *personal* gitlab.com account (e.g.
 `manifest-data`), with the *work* gitlab.com account added as a member (Developer), so the
@@ -373,81 +385,171 @@ access token with the `api` scope (project access tokens are paid-only on gitlab
 fine-grained token limited to the project is better where offered), entered on the sync screen
 and kept in `localStorage`, never IndexedDB, so it can't end up in a backup export. To check:
 MCP access has to be allowed for the project's top-level namespace; the docs only describe
-that per group.
+that per group. **Membership is per project, not per folder**: whoever can read the project
+(including the work account) can read every synced app's folder. That's what the per-app
+switches are for (below).
 
-**Layout** (`src/lib/hoursSync/layout.js`): every file is an object keyed by the record's own
-key, so a file is a set of records.
-- `hours/worklog/YYYY-MM.json`: days, one file per month (keyed by date)
-- `hours/codes.json`, `hours/projects.json`, `hours/bookings.json` (keyed by week Monday),
-  `hours/settings.json`
-- `hours/summary.json`: generated by the app on every sync with the same `hours2` modules the
-  views use: bank per code, the last 6 weeks (status booked/unbooked/current, paid, logged,
-  no-code minutes, per day), and every code's label. Claude reads the numbers here instead of
-  re-deriving the math. Rewritten only when its content changes; running segments count as 0
-  so it doesn't change every minute.
-- `hours/README.md`: the data format and Claude's end-of-day procedure
-  (`src/lib/hoursSync/dataReadme.md`), rewritten by the app whenever this build's copy differs.
+**Domains** (`src/lib/sync/domains.js`; each built by `defineDomain` in `files.js`): a folder,
+its stores and how they map onto files, a validator per store, an optional summary builder,
+the folder's README for Claude, and labels for the sync screen. A file is an object keyed
+by the record's own key, so a file is a set of records, or (folders declared `single`) one
+record per file, named after its key: the merge still works on `{key: record}`
+(`decode`/`encode`), and a file whose record is deleted is deleted (`delete` commit action).
+- **Hours** (`sync/hours/`): `hours/days/YYYY/YYYY-MM-DD.json` (one day per file),
+  `hours/bookings/YYYY/<Monday>.json` (one booked week per file), `hours/codes.json`,
+  `hours/projects.json`, `hours/settings.json`, keyed by id. Days and bookings are validated
+  against the codes the round ends with (codes are merged first). One file per day and week so
+  each of Claude's actions (arrive, leave, a timeline, a booking) is one small file. Plus the
+  app-owned calculator `hours/tools/hours.mjs` (see "Hours with Claude" below).
+- **Task manager** (`sync/tasks/`): `tasks/tasks.json`, `tasks/tags.json`,
+  `tasks/templates.json`, keyed by id. No summary: the raw files are what Claude needs.
+- **Ledger** (`sync/ledger/`): `ledger/accounts.json`, `ledger/lines.json`,
+  `ledger/debts.json`, `ledger/months.json`, and `ledger/balances/YYYY.json` /
+  `ledger/actuals/YYYY.json` (keyed `<month>|<id>`, split per year so they stay small).
+- App-owned files, rewritten by the app when their content differs: `<dir>/README.md` per
+  domain (the format and what Claude may change), `<dir>/summary.json` where there is one, other
+  `ownedFiles` (the Hours calculator), and the project's root `README.md` (an index of the
+  folders plus the sync rules common to all; it **takes over** any README already in the
+  project). `obsoletePaths` are deleted when found (`hours/summary.json`).
+- **Summaries**: `ledger/summary.json`
+  (net worth, assets per account with stale/unchecked flags, debts owed with next payment and
+  payoff, the last 6 months' actual vs expected per line, a 12-month forecast of available
+  money), built with the same pure modules the views use, so Claude reads the app's numbers
+  instead of re-deriving them. Rewritten only when the content changes. A summary that fails
+  to build is reported and skipped; the data still syncs.
 
 JSON is written with sorted keys at every level and 2-space indents, so the same data is always
 the same bytes. Comparisons are on that canonical form, so Claude's own formatting or key order
 never reads as a change.
 
 **Sync engine** (`engine.js`, pure over two adapters: `gitlab.js` and `local.js`, IndexedDB):
-the local stores stay the working copy and the views don't know sync exists. A round:
-1. Lists the project's `hours/` tree (one call). A file whose blob id matches the stored one
-   isn't fetched again.
+the local stores stay the working copy and the views don't know sync exists. A round, over
+every domain switched on:
+1. Lists the project's whole tree (one paginated call). A file whose blob id matches the
+   stored one isn't fetched again.
 2. **Three-way merge per record** (`merge.js`) against the base, the file as it was at the
-   last sync (store `hoursSync`, DB v16): only local changed → push; only remote changed →
-   pull; both → **the project wins** and the local version goes on a conflicts list with
-   "use mine" (decided: the repo wins). Deletes go both ways.
-3. **Validation** (`validate.js`) of everything pulled: a day with an unknown code, overlapping
-   or out-of-order segments, bad times, or an open segment that isn't last is refused. It isn't
-   stored locally and isn't pushed over either, and is reported on the sync screen until fixed
-   in the project. A file that isn't JSON is left alone the same way.
-4. One commit with every changed file (`update` actions carry the file's `last_commit_id`, so
-   a concurrent commit makes GitLab refuse it). On that refusal the round starts over,
-   re-reading everything (up to 3 attempts).
+   last sync (store `hoursSync`, DB v16 — the name dates from Hours-only sync): only local
+   changed → push; only remote changed → pull; both → **the project wins** and the local
+   version goes on a conflicts list with "use mine" (decided: the repo wins). Deletes go both
+   ways.
+3. **Validation** of everything pulled, per domain: Hours refuses a day with an unknown code,
+   overlapping or out-of-order segments, bad times, or an open segment that isn't last; Task
+   manager a task/template/tag missing its required fields or with a bad date, tag list or
+   recurrence; Ledger amounts that aren't whole cents, keys that don't match `<month>|<id>`,
+   unknown enum values, bad months or rules. A refused record isn't stored locally and isn't
+   pushed over either, and is reported on the sync screen until fixed in the project. A file
+   that isn't JSON is left alone the same way.
+4. One commit with every changed file of every domain (`update` actions carry the file's
+   `last_commit_id`, so a concurrent commit makes GitLab refuse it). On that refusal the round
+   starts over, re-reading everything (up to 3 attempts).
 5. Then the pulled records are applied locally in one transaction, skipping any record that
    changed locally since it was read (that edit is pushed next round, never lost), and the new
-   base is saved.
-6. Safety net: if the project has no Hours files left but this device has synced data, the
-   round refuses ("the repo wins" would otherwise delete everything locally).
+   base is saved. Bookkeeping of domains not in the round is kept as it was.
+6. Safety net, per domain: if the project has none of a domain's files left but this device
+   has synced data for it, the round refuses ("the repo wins" would otherwise delete
+   everything locally).
 
 First connect starts with an empty base, so it **is** the migration: records only on the phone
-go up, records only in the project come down, and on a record in both the project wins.
+go up, records only in the project come down, and on a record in both the project wins. An
+existing Hours-only connection (config without `domains`) gets every domain switched on, and its
+next round is that first sync for Task manager and Ledger.
+
+**Per-app switches**: the sync screen has an on/off per domain (`config.domains` in
+`localStorage`). Switching one off forgets its bookkeeping and conflicts and leaves both copies
+as they are; switching it on again is a first connect for that domain.
 
 **When** (`scheduler.js`): on app start, on returning to the app, on coming back online, 3s
-after any Hours write (the repos call `notifyLocalChange()`), every 5 minutes while visible,
-and "sync now". One round at a time. Hooks reload from IndexedDB when a round pulled something
-(`onHoursDataChanged`). **PR previews never sync**, so a test build can't write real data.
-`hoursSync` is device bookkeeping and is never restored from a backup.
+after any write to a synced store (the repos call `notifyLocalChange()`), every 5 minutes while
+visible, and "sync now". One round at a time. Pulled changes emit `data-changed` with the
+store names; hooks reload when one of theirs changed (`onStoresChanged`). **PR previews never
+sync**, so a test build can't write real data. `hoursSync` is device bookkeeping and is never
+restored from a backup.
 
-**UI**: a status line under the Hours header ("synced 2m ago", "changes waiting", "offline",
-"n to check") opens the sync screen (`views/hours/sync.jsx`): connect (project + token),
-status and errors, records refused from the project, conflicts with use mine / dismiss, change
+**Recurring tasks** (`lib/templateAnchors.js`): a recurring template keeps one open "anchor"
+task, and completing it in the app spawns the next. When Claude (or another device) completes
+one, the phone adds the next occurrence after the round that pulled it: the later of the
+schedule's first occurrence on or after today and the one after the latest completed
+occurrence, so completing early never re-creates the same date. The same check runs on load
+(as before). Checks run one at a time so two can't each add an anchor. Claude is told not to
+create occurrences itself, and to complete rather than delete one.
+
+**UI**: a status line ("synced 2m ago", "changes waiting", "offline", "n to check", "off for
+this app") under the Hours weeks header, the Tasks header and the Ledger Now header opens the
+shared sync screen (`views/SyncView.jsx`): connect (project + token), status and errors, the
+per-app switches, records refused from the project, conflicts with use mine / dismiss, change
 token, disconnect (local data stays).
 
-**The timeline** (decided: the timeline becomes the day's segments, anchored on the hand log):
-Claude reads the day, rebuilds its segments from its sources while keeping the owner's codes,
-segment frame and notes, puts unclear work on "no code yet" with a descriptive note, and
-commits the month file with only that day changed. It marks the day with
-`timeline: { by, at, summary, before }`. `before` is the hand log as it was before the first
-rewrite, kept across later rewrites. The day view shows the marker, the summary and a
-"show hand log" toggle (`views/hours/timeline.jsx`). The week view marks the day. The math
-never reads `timeline`.
+**Hours with Claude** (decided: the Hours app fades out to a read-only view; Claude on the work
+laptop does every Hours operation). The owner's loop: work → "make the timeline" → confirm the
+logs and times → "book the week" → confirm the suggested booking → done. Office arrival and
+departure are a one-line ask too.
+- **The calculator** (`src/lib/hoursCalc/`: `core.js` pure, `main.js` the CLI): the app's own
+  `hours2` math, bundled by `npm run build:cli` (`scripts/build-cli.mjs`, esbuild) into one
+  dependency-free file, `src/lib/sync/hours/tools/hours.mjs`, committed, and written by the
+  app to `hours/tools/hours.mjs` like a README. Claude copies it and the week's files into its
+  code sandbox and runs it with Node: `week`, `day`, `suggest` (the app's `proposeBooking`
+  plus an editable draft), `book` (checks a draft: 8h per workday, quarter hours, known
+  non-archived codes, allowed labels and their weekly maximum, no blockers, the week over;
+  prints/writes the exact booking file), `bank`, `codes`. "Today" is the Europe/Amsterdam clock
+  (the sandbox runs on UTC). Decided over a GitLab CI job (runner setup, push rights for the job
+  token) and over Claude doing the math itself (not trustworthy for the bank). A test fails
+  while the committed bundle differs from a fresh build, and another runs it with `node` on a
+  copy of a data folder.
+- **Bookings carry `bankAfter`** (the bank per code after that week), so the calculator needs
+  only the latest booking before a week, not the whole history; without one it falls back to
+  the opening balance plus every booking it was given, and says so. Bookings may also carry
+  `by` and, per line, an employer `label` and a `note`. Labels are declared on the code
+  (`labels: [{ label, name, maxWeekMin }]`, e.g. 320 Vrijgestelde uren on Algemeen 240, at most
+  4h a week); the bank only follows the code. A booked week is final: `--rebook` only for the
+  latest booked week, so no later `bankAfter` goes stale.
+- **The timeline**: Claude builds the day's segments from ActivityTracker, chats, calendar,
+  mail and Slack (existing segments are the frame), unclear work on "no code yet" with a note,
+  checks the day with the calculator, shows it, and commits only after the owner confirms.
+  `timeline: { by, at, summary, before? }` marks the day; the day view shows it (with the
+  earlier version if `before` is there). The math never reads `timeline`.
+- **Migration** (one-time, by the first phone sync on this version): the old layout
+  (`hours/worklog/YYYY-MM.json`, `hours/bookings.json`) is the domain's `legacy` layout. Its
+  files are pulled with the usual three-way merge (so a timeline Claude wrote into an old month
+  file the phone hadn't pulled yet survives), checked against the phone's and the project's
+  codes, written in the new layout, and deleted, all in one commit. An old file holding a
+  record that can't be moved (invalid, or a conflict) is kept and reported until fixed.
+  `hours/summary.json` is deleted. The calculator also reads the old layout.
+- **The app, read-only**: weeks (bank, today, weeks), week, day, booking, bank and the codes
+  list only show; every Hours editor is gone (today panel, segment editor, notes inputs, the
+  booking grid, the opening-balance form, the projects/codes editor), and Work tasks no longer
+  clock Hours. Sync still runs both ways, so a change on the phone (there are none now) would
+  still be pushed.
 
-**Rules for Claude** (decided; in the README): days in a week with a confirmed booking are
-off-limits. Corrections that balance out a week may be made to other days in unbooked weeks,
-evidence-based, marked and reported, never to make up hours. Claude doesn't touch codes,
-projects, bookings, settings, the summary or the README, never creates codes, and keeps notes
-short and about the work (no copied message content). Its report back includes the week's
-paid vs bookable and the bank, from `summary.json`.
+**Rules for Claude** (decided; in each folder's README):
+- Hours: every number comes from the calculator, never from hand math. Days in a booked week
+  are off-limits; a timeline and a booking are written only after the owner confirms them;
+  booking files only from `book` output. Corrections to other days in unbooked weeks are
+  evidence-based and confirmed, never to make up hours. Codes, projects and settings change
+  only when the owner asks; unknown work is "no code yet". Notes are short and about the work
+  (no copied message content).
+- Task manager: change only what was asked; complete (never delete) recurring occurrences and
+  leave the next one to the app; new tags only when asked.
+- Ledger: amounts in whole cents; numbers from `summary.json`; enter month figures only as
+  given, never guess; no new lines without confirmation; close a month only when told; never
+  delete history unless asked.
+- Everywhere: read right before writing, change only the records meant, small commits with a
+  descriptive message, never edit READMEs or summaries or remove a data file.
 
-**End-of-day prompt** (Claude Desktop, GitLab connector): *"Build today's timeline for my hours.
-Follow hours/README.md in the GitLab project <owner>/manifest-data."*
+**Prompts** (Claude with the GitLab connector):
+- *"I'm at the office." / "I'll leave at 17:15."* (with hours/README.md as the project
+  instructions of the work Claude)
+- *"Build today's timeline for my hours. Follow hours/README.md in the GitLab project
+  <owner>/manifest-data."*
+- *"Book this week."*
+- *"What's due this week? My tasks are in the GitLab project <owner>/manifest-data, see
+  tasks/README.md."*
+- *"Here are November's balances and category totals: … Enter them in my ledger
+  (<owner>/manifest-data, ledger/README.md)."*
 
 **Still open**: employer policy on keeping work-hours data and the derived timeline in a
 personal gitlab.com account. Notes are kept short and about the work to limit what's in there.
+With the work account a member of the project, it can read the personal folders too: switch
+an app off, or keep the work account out of the project, if that's not wanted.
 
 #### Superseded: online-only on Cloudflare
 
@@ -936,7 +1038,7 @@ These came up in the process and were deliberately deferred — listed here so t
 
 - **Hours 2.0 (implemented)**: a ground-up redesign of Hours around
   *weeks* and *booking codes*, replacing the per-day `normalDayHours` flex balance. Still
-  local-first (IndexedDB + Drive snapshot); since §6.2 "Hours sync", the local stores are the working copy of the gitlab.com project.
+  local-first (IndexedDB + Drive snapshot); since §6.2 "GitLab sync", the local stores are the working copy of the gitlab.com project.
   - **Projects and booking codes**: a project has **one or more booking codes**, e.g.
     Blenddata → `internal`; HQPack → `billable`, `unbillable`; Moving Intelligence →
     `billable`, `unbillable`. The booking code is what's booked and what the bank is kept
@@ -1125,7 +1227,7 @@ These came up in the process and were deliberately deferred — listed here so t
 
 - **Work tasks (implemented)**: a separate launcher app for work, with different needs from
   the personal Task manager. Local-first (IndexedDB + Drive snapshot), not synced (§6.2 covers
-  Hours only).
+  Hours, Task manager and Ledger).
   - **A fork, not a mode** (as the superseded Cloudflare plan in §6.2 decided): its own app (`WorkTasksApp`), stores, hooks and
     views. Shared with the personal apps: only primitives (`Checkbox`, `TagChip`,
     `ColorPicker`, `Segmented`, `ConfirmDialog`, theme, date helpers). It also reuses Hours'
@@ -1167,7 +1269,9 @@ These came up in the process and were deliberately deferred — listed here so t
        columns, which don't fit a phone. It has project and tag filters.
     4. **Log**: done tasks grouped by ISO week (newest first) and project, with actual time —
        for standups and weekly reviews.
-  - **Start working from a task** (Hours integration):
+  - **Start working from a task** (Hours integration) — **removed** when Hours became
+    read-only (§6.2 "Hours with Claude"): ▶/■, the working strip and the code-pick sheet are
+    gone; per-task actual time from segments carrying `taskId` still shows. As it was:
     - ▶ on a task clocks in on its project's linked code **now**, stamping the new Hours
       segment with `taskId`. It uses Hours' own `clockIn`, so it closes any open segment
       (acts as a switch). If the project has no code, or the task has no project, a code
@@ -1391,5 +1495,5 @@ These came up in the process and were deliberately deferred — listed here so t
    principle: Matrix and Calendar both need to read the *same* task records the Tasks view
    writes, not copies.
 5. ~~GitHub sync: serverless proxy + conflict strategy~~ — superseded by Drive backup (§6.1)
-   for personal data. Hours syncs with a gitlab.com project instead (§6.2 "Hours sync").
+   for personal data. Hours, Task manager and Ledger sync with a gitlab.com project instead (§6.2 "GitLab sync").
 6. Settings + home view, once the rest is stable enough to know what belongs there.

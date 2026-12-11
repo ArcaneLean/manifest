@@ -1,7 +1,8 @@
 // In-memory stand-ins for the GitLab project and the IndexedDB side, for
 // the sync tests. Not imported by the app.
 import { gitBlobId, SyncError } from "./gitlab.js";
-import { sameRecord } from "./layout.js";
+import { sameRecord } from "./files.js";
+import { DOMAINS } from "./domains.js";
 
 export function fakeRemote(initial = {}) {
   let n = 0;
@@ -27,7 +28,7 @@ export function fakeRemote(initial = {}) {
     async listTree(dir) {
       await ready;
       return Object.entries(files)
-        .filter(([p]) => p.startsWith(`${dir}/`))
+        .filter(([p]) => !dir || p.startsWith(`${dir}/`))
         .map(([path, f]) => ({ path, blobId: f.blobId }));
     },
     async getFile(path) {
@@ -45,10 +46,13 @@ export function fakeRemote(initial = {}) {
       for (const a of actions) {
         const f = files[a.path];
         if (a.action === "create" && f) throw new SyncError("conflict", "exists");
-        if (a.action === "update" && (!f || (a.lastCommitId && a.lastCommitId !== f.lastCommitId))) throw new SyncError("conflict", "stale");
+        if ((a.action === "update" || a.action === "delete") && (!f || (a.lastCommitId && a.lastCommitId !== f.lastCommitId))) throw new SyncError("conflict", "stale");
       }
       const id = `c${++n}`;
-      for (const a of actions) files[a.path] = { text: a.content, blobId: await gitBlobId(a.content), lastCommitId: id };
+      for (const a of actions) {
+        if (a.action === "delete") delete files[a.path];
+        else files[a.path] = { text: a.content, blobId: await gitBlobId(a.content), lastCommitId: id };
+      }
       commits.push({ message, paths: actions.map((a) => a.path) });
       return { commitId: id };
     },
@@ -59,15 +63,16 @@ export function fakeRemote(initial = {}) {
   return remote;
 }
 
+// Every synced store, empty unless given.
 export function fakeLocal(stores = {}) {
-  const data = { projects: [], bookingcodes: [], bookings: [], hoursSettings: [], worklog: [], ...stores };
-  const keyOf = { projects: "id", bookingcodes: "id", bookings: "weekStart", hoursSettings: "id", worklog: "date" };
+  const keyOf = Object.fromEntries(DOMAINS.flatMap((d) => d.storeNames.map((n) => [n, d.stores[n].key])));
+  const data = { ...Object.fromEntries(Object.keys(keyOf).map((n) => [n, []])), ...stores };
   let state = { files: {} };
   const local = {
     data,
     beforeApply: null,
-    async readStores() {
-      return JSON.parse(JSON.stringify(data));
+    async readStores(names) {
+      return JSON.parse(JSON.stringify(Object.fromEntries(names.map((n) => [n, data[n]]))));
     },
     async readState() {
       return JSON.parse(JSON.stringify(state));
@@ -81,6 +86,7 @@ export function fakeLocal(stores = {}) {
         local.beforeApply = null;
       }
       let skipped = 0;
+      const applied = new Set();
       for (const c of changes) {
         const k = keyOf[c.store];
         const list = data[c.store];
@@ -92,8 +98,9 @@ export function fakeLocal(stores = {}) {
         if (c.value === undefined) list.splice(i, 1);
         else if (i >= 0) list[i] = c.value;
         else list.push(c.value);
+        applied.add(c.store);
       }
-      return { skipped };
+      return { skipped, stores: [...applied] };
     },
     get(store, key) {
       return data[store].find((r) => String(r[keyOf[store]]) === key);
@@ -104,6 +111,11 @@ export function fakeLocal(stores = {}) {
       const i = list.findIndex((r) => r[k] === record[k]);
       if (i >= 0) list[i] = record;
       else list.push(record);
+    },
+    remove(store, key) {
+      const list = data[store];
+      const i = list.findIndex((r) => String(r[keyOf[store]]) === key);
+      if (i >= 0) list.splice(i, 1);
     },
   };
   return local;

@@ -12,6 +12,7 @@ import { buildLedgerFile, parseLedgerFile } from "../../lib/ledger/io.js";
 import { Page, Header, Section, Stats, Badge, primaryBtnStyle, linkStyle } from "../hours/ui.jsx";
 import { Money, FigureRow, sortAccounts, smallDim, downloadJSON, copyJSON, LogLine } from "./ui.jsx";
 import { AccountSheet } from "./AccountSheet.jsx";
+import { SyncStatusLine } from "../SyncView.jsx";
 
 export default function NowView({ store, go, hidden, setHidden }) {
   const { accounts, balances, debts, lines, months, currentMonth: cur, todayISO } = store;
@@ -53,6 +54,7 @@ export default function NowView({ store, go, hidden, setHidden }) {
           </button>
         }
       />
+      <SyncStatusLine domain="ledger" onOpen={() => go({ view: "sync" })} />
       <Section label="net worth">
         <div style={{ fontSize: "26px", fontWeight: 600, marginBottom: "14px" }}>
           <Money cents={assets.total - owed} color={true} />

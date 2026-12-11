@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
 import { loadLedger, putLedgerRow, deleteLedgerRow, replaceLedger } from "../lib/ledgerRepo.js";
 import { balanceKey, actualKey } from "../lib/ledger/summary.js";
+import { LEDGER_STORES } from "../lib/ledger/io.js";
+import { onStoresChanged } from "../lib/sync/events.js";
 
 const EMPTY = { finAccounts: [], finBalances: [], finLines: [], finActuals: [], finMonths: [], finDebts: [] };
 const KEY = { finAccounts: "id", finBalances: "key", finLines: "id", finActuals: "key", finMonths: "month", finDebts: "id" };
@@ -22,8 +24,10 @@ export function useLedger() {
     setLoading(false);
   }), []);
 
+  // Reloads when a sync pulls Ledger changes in (ARCHITECTURE.md §6.2).
   useEffect(() => {
     reload();
+    return onStoresChanged(LEDGER_STORES, reload);
   }, [reload]);
 
   const put = (store, row) => {

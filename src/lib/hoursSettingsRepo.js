@@ -1,6 +1,6 @@
 import { getDB } from "./db.js";
-// Every write schedules a Hours sync (ARCHITECTURE.md §6.2 "Hours sync").
-import { notifyLocalChange } from "./hoursSync/events.js";
+// Every write schedules a GitLab sync (ARCHITECTURE.md §6.2 "GitLab sync").
+import { notifyLocalChange } from "./sync/events.js";
 import { DEFAULT_SETTINGS } from "./hours2/summary.js";
 
 // Single-row Hours settings — see ARCHITECTURE.md §7 ("Hours 2.0"). Missing

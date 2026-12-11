@@ -1,4 +1,6 @@
 import { getDB } from "./db.js";
+// Every write schedules a GitLab sync (ARCHITECTURE.md §6.2 "GitLab sync").
+import { notifyLocalChange } from "./sync/events.js";
 import { LEDGER_STORES } from "./ledger/io.js";
 
 // Ledger's IndexedDB access — see ARCHITECTURE.md §7 ("Ledger"). Every
@@ -16,12 +18,14 @@ export async function loadLedger() {
 export async function putLedgerRow(store, row) {
   const db = await getDB();
   await db.put(store, row);
+  notifyLocalChange();
   return row;
 }
 
 export async function deleteLedgerRow(store, key) {
   const db = await getDB();
   await db.delete(store, key);
+  notifyLocalChange();
 }
 
 // Replaces every Ledger store (and nothing else) in one transaction — the
@@ -35,4 +39,5 @@ export async function replaceLedger(stores) {
     for (const row of stores[name] || []) await store.put(row);
   }
   await tx.done;
+  notifyLocalChange();
 }

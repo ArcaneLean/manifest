@@ -1,10 +1,10 @@
-// Hours root — bank, today's quick actions, one row per week. See
-// ARCHITECTURE.md §7 ("Hours 2.0").
+// Hours root, read-only — bank, today, one row per week. Claude keeps the
+// hours (ARCHITECTURE.md §6.2); see §7 ("Hours 2.0").
 import { COLORS } from "../../theme/colors.js";
 import { weekLabel } from "../../lib/hours2/week.js";
 import { Page, Header, Section, Row, Badge } from "./ui.jsx";
-import { TodayPanel } from "./TodayPanel.jsx";
-import { SyncStatusLine } from "./sync.jsx";
+import { paidMinutes, isLeave, openSegment } from "../../lib/hours2/day.js";
+import { SyncStatusLine } from "../SyncView.jsx";
 import { fmt, fmtSigned, signColor, linkStyle } from "./ui.jsx";
 import { weekInfo, weeksToShow, bankNow, bankBefore, sumValues, clockContext } from "./model.js";
 
@@ -22,6 +22,28 @@ export function WeekBadge({ info }) {
   return <Badge color={b.color}>{b.label}</Badge>;
 }
 
+// Today at a glance: office times as Claude marked them, paid so far.
+function TodayRow({ date, day, nowMin, lunchMin, onOpen }) {
+  const running = !!day && ((day.officeIn && !day.officeOut) || !!openSegment(day));
+  let what = "nothing yet — tell Claude when you're in";
+  if (isLeave(day)) what = "leave";
+  else if (day?.officeIn) what = `office ${day.officeIn}–${day.officeOut || "…"}`;
+  else if (day?.segments?.length) what = "home";
+  return (
+    <Section label="today" right={<span onClick={onOpen} style={linkStyle}>day →</span>}>
+      <div onClick={onOpen} style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", cursor: "pointer", fontSize: "12.5px" }}>
+        <span style={{ color: day ? COLORS.text : COLORS.dim }}>{what}</span>
+        {day && !isLeave(day) && (
+          <span style={{ color: COLORS.amber, fontWeight: 600 }}>
+            {fmt(paidMinutes(day, { lunchMin, nowMin }))}
+            {running && <span style={{ color: COLORS.dim, fontWeight: 400 }}> so far</span>}
+          </span>
+        )}
+      </div>
+    </Section>
+  );
+}
+
 export default function WeeksView({ store, now, go }) {
   const ctx = clockContext(now);
   const bank = bankNow(store);
@@ -34,13 +56,13 @@ export default function WeeksView({ store, now, go }) {
   return (
     <Page>
       <Header title="~/hours" sub={`${dateStr} · ${timeStr}`} />
-      <SyncStatusLine onOpen={() => go({ view: "sync" })} />
+      <SyncStatusLine domain="hours" onOpen={() => go({ view: "sync" })} />
 
       <Section
         label="bank"
         right={
           <span onClick={() => go({ view: "bank" })} style={linkStyle}>
-            {store.settings.opening ? "per code →" : "set opening balance →"}
+            per code →
           </span>
         }
       >
@@ -58,7 +80,7 @@ export default function WeeksView({ store, now, go }) {
         </div>
       </Section>
 
-      <TodayPanel date={ctx.todayISO} day={store.worklog[ctx.todayISO]} now={now} store={store} onOpenDay={() => go({ view: "day", date: ctx.todayISO })} />
+      <TodayRow date={ctx.todayISO} day={store.worklog[ctx.todayISO]} nowMin={ctx.nowMin} lunchMin={store.settings.lunchMin} onOpen={() => go({ view: "day", date: ctx.todayISO })} />
 
       <div>
         {weeks.map((info) => {
@@ -82,7 +104,7 @@ export default function WeeksView({ store, now, go }) {
                 </div>
               )}
               {s.incomplete.length > 0 && (
-                <div style={{ fontSize: "11px", color: COLORS.amber, marginTop: "4px" }}>{s.incomplete.length} day(s) not clocked out</div>
+                <div style={{ fontSize: "11px", color: COLORS.amber, marginTop: "4px" }}>{s.incomplete.length} day(s) without a departure time</div>
               )}
             </Row>
           );

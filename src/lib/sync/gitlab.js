@@ -1,5 +1,5 @@
-// Minimal gitlab.com REST client for Hours sync — see ARCHITECTURE.md §6.2
-// ("Hours sync"). gitlab.com answers API calls from any origin (CORS
+// Minimal gitlab.com REST client for the data-project sync — see
+// ARCHITECTURE.md §6.2 ("GitLab sync"). gitlab.com answers API calls from any origin (CORS
 // `*`) for token auth, so the PWA talks to it directly with no server.
 // `fetchImpl` is injectable for tests.
 
@@ -70,14 +70,14 @@ export function createGitLabClient({ project, token, apiBase = GITLAB_API, fetch
       return { defaultBranch: data.default_branch || "main", pathWithNamespace: data.path_with_namespace };
     },
 
-    // Every file under `dir`: [{ path, blobId }]. An empty project or a
-    // missing folder is an empty list.
+    // Every file under `dir` ("" = the whole project): [{ path, blobId }].
+    // An empty project or a missing folder is an empty list.
     async listTree(dir, ref) {
       const out = [];
       let page = "1";
       while (page) {
         const { res, data } = await call("GET", "/repository/tree", {
-          query: { path: dir, ref, recursive: "true", per_page: "100", page },
+          query: { ...(dir ? { path: dir } : {}), ref, recursive: "true", per_page: "100", page },
           allow404: true,
         });
         if (!data) break;
@@ -92,7 +92,7 @@ export function createGitLabClient({ project, token, apiBase = GITLAB_API, fetch
       return { text: b64ToUtf8(data.content), blobId: data.blob_id, lastCommitId: data.last_commit_id };
     },
 
-    // actions: [{ action: "create"|"update", path, content, lastCommitId? }]
+    // actions: [{ action: "create"|"update"|"delete", path, content?, lastCommitId? }]
     async commit(branch, message, actions) {
       const { data } = await call("POST", "/repository/commits", {
         body: {
@@ -101,7 +101,7 @@ export function createGitLabClient({ project, token, apiBase = GITLAB_API, fetch
           actions: actions.map((a) => ({
             action: a.action,
             file_path: a.path,
-            content: a.content,
+            ...(a.action === "delete" ? {} : { content: a.content }),
             ...(a.lastCommitId ? { last_commit_id: a.lastCommitId } : {}),
           })),
         },

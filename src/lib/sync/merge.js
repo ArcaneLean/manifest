@@ -11,7 +11,7 @@
 // A remote record that fails `validate` is never pulled: local stays as it
 // is, the repo keeps the bad record (nothing pushed over it), and the base
 // keeps its old value so the problem is reported again until it's fixed.
-import { sameRecord } from "./layout.js";
+import { sameRecord } from "./files.js";
 
 export function mergeFile({ base = {}, local = {}, remote = {}, validate = () => null }) {
   const keys = new Set([...Object.keys(base), ...Object.keys(local), ...Object.keys(remote)]);

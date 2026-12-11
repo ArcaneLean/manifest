@@ -9,13 +9,13 @@ import { useBookings } from "../hooks/useBookings.js";
 import { useHoursSettings } from "../hooks/useHoursSettings.js";
 import { useWorkTasks } from "../hooks/useWorkTasks.js";
 import { isoWeekNumber, dayLabel } from "../lib/hours2/week.js";
-import ProjectsView from "../views/ProjectsView.jsx";
+import CodesView from "../views/hours/CodesView.jsx";
 import WeeksView from "../views/hours/WeeksView.jsx";
 import WeekView from "../views/hours/WeekView.jsx";
 import DayView from "../views/hours/DayView.jsx";
 import BookingView from "../views/hours/BookingView.jsx";
 import BankView from "../views/hours/BankView.jsx";
-import SyncView from "../views/hours/sync.jsx";
+import SyncView from "../views/SyncView.jsx";
 import { Page, Header } from "../views/hours/ui.jsx";
 import { NavBar } from "../components/NavBar.jsx";
 import { TopBar } from "../components/TopBar.jsx";
@@ -34,7 +34,8 @@ function crumb(route) {
   return null;
 }
 
-// Hours 2.0 — see ARCHITECTURE.md §7. Drill-down weeks → week → day (plus
+// Hours 2.0, read-only — Claude keeps the hours in the GitLab data project
+// (ARCHITECTURE.md §6.2); the app shows them. See §7. Drill-down weeks → week → day (plus
 // booking and bank) kept as an in-memory route stack: the TopBar back arrow
 // pops one level and only leaves the app from the root. All Hours data is
 // loaded once here and passed down, so every level sees the same state.
@@ -79,7 +80,7 @@ export default function HoursApp({ onHome }) {
   const props = { store, now, go, replace, back };
 
   let content;
-  if (tab === "projects") content = <ProjectsView store={store} />;
+  if (tab === "projects") content = <CodesView store={store} />;
   else if (store.loading)
     content = (
       <Page>

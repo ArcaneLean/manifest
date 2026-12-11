@@ -1,59 +1,10 @@
 // Notes UI — the day note and per-segment notes (ARCHITECTURE.md §7 "Hours
-// notes"). Written while logging, read back when deciding codes at booking.
-import { useEffect, useState } from "react";
+// notes"), shown read-only on the week and booking views.
 import { COLORS } from "../../theme/colors.js";
 import { dayLabel } from "../../lib/hours2/week.js";
 import { hasNotes } from "../../lib/hours2/day.js";
-import { Dot, timeInputStyle } from "./ui.jsx";
+import { Dot } from "./ui.jsx";
 import { taskTitle, segmentLabel, segmentColor } from "./codes.js";
-
-export const noteInputStyle = { ...timeInputStyle, width: "100%", boxSizing: "border-box", padding: "6px 8px", fontSize: "12px" };
-
-// Tap-to-edit note: shows the text (or a dim "+ note" prompt); tapping opens
-// an input that saves on blur / Enter and reverts on Escape.
-export function NoteInput({ value, onSave, placeholder = "+ note", style }) {
-  const [editing, setEditing] = useState(false);
-  const [text, setText] = useState(value || "");
-  useEffect(() => {
-    if (!editing) setText(value || "");
-  }, [value, editing]);
-
-  const commit = () => {
-    setEditing(false);
-    if ((text || "").trim() !== (value || "")) onSave(text);
-  };
-
-  if (editing)
-    return (
-      <input
-        autoFocus
-        value={text}
-        onChange={(e) => setText(e.target.value)}
-        onBlur={commit}
-        onKeyDown={(e) => {
-          if (e.key === "Enter") e.currentTarget.blur();
-          if (e.key === "Escape") {
-            setText(value || "");
-            setEditing(false);
-          }
-        }}
-        onClick={(e) => e.stopPropagation()}
-        placeholder="note"
-        style={{ ...noteInputStyle, ...style }}
-      />
-    );
-  return (
-    <div
-      onClick={(e) => {
-        e.stopPropagation();
-        setEditing(true);
-      }}
-      style={{ fontSize: "11.5px", color: value ? COLORS.text : COLORS.dim, cursor: "text", whiteSpace: "pre-wrap", wordBreak: "break-word", ...style }}
-    >
-      {value || placeholder}
-    </div>
-  );
-}
 
 // One day's log as read-only context: day note, then every segment with its
 // code, task and note. Used under the booking grid.

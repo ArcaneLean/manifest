@@ -1,12 +1,12 @@
 // One week — stats, per-code table, the days (weekend ones only when they
-// hold data or are today), and the way into
-// booking. See ARCHITECTURE.md §7 ("Hours 2.0").
+// hold data or are today), and the booking. Read-only: Claude keeps the
+// hours and books weeks (ARCHITECTURE.md §6.2). See §7 ("Hours 2.0").
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { COLORS } from "../../theme/colors.js";
 import { weekLabel, addWeeks, dayLabel, weekRangeLabel, isoWeekNumber } from "../../lib/hours2/week.js";
 import { bookedByCode } from "../../lib/hours2/booking.js";
 import { addInto } from "../../lib/hours2/bank.js";
-import { Page, Header, Section, Row, Stats, Dot, primaryBtnStyle, secondaryBtnStyle, fmt, fmtSigned, signColor } from "./ui.jsx";
+import { Page, Header, Section, Row, Stats, Dot, secondaryBtnStyle, fmt, fmtSigned, signColor } from "./ui.jsx";
 import { WeekBadge } from "./WeeksView.jsx";
 import { weekInfo, bankBefore, sumValues, clockContext } from "./model.js";
 import { codeLabel, codeColor, sortCodeIds } from "./codes.js";
@@ -110,8 +110,8 @@ export default function WeekView({ weekStart, store, now, go, replace }) {
         {earnedRes.error && <div style={{ fontSize: "11px", color: COLORS.amber, marginTop: "8px" }}>{earnedRes.error}</div>}
         {info.stale && (
           <div style={{ fontSize: "11px", color: COLORS.amber, marginTop: "8px", lineHeight: 1.5 }}>
-            earned was {fmt(sumValues(booking.earned || {}))} when booked, now {fmt(sumValues(earned))} — the bank still uses the booked numbers until you
-            re-confirm.
+            earned was {fmt(sumValues(booking.earned || {}))} when booked, now {fmt(sumValues(earned))} — the bank still uses the booked numbers until Claude
+            re-books the week.
           </div>
         )}
       </Section>
@@ -125,7 +125,7 @@ export default function WeekView({ weekStart, store, now, go, replace }) {
               <span style={{ fontSize: "11.5px", color: COLORS.dim, flex: 1 }}>{daySpan(d)}</span>
               <span style={{ fontSize: "12.5px", fontWeight: 600, color: d.paid ? COLORS.text : COLORS.dim }}>{d.leave ? "" : fmt(d.paid)}</span>
             </div>
-            {d.status === "incomplete" && <div style={{ fontSize: "11px", color: COLORS.amber, marginTop: "4px", marginLeft: "66px" }}>not clocked out / left</div>}
+            {d.status === "incomplete" && <div style={{ fontSize: "11px", color: COLORS.amber, marginTop: "4px", marginLeft: "66px" }}>no departure time</div>}
             {d.unassigned > 0 && <div style={{ fontSize: "11px", color: COLORS.amber, marginTop: "4px", marginLeft: "66px" }}>{fmt(d.unassigned)} no code yet</div>}
             {d.status === "open" && <div style={{ fontSize: "11px", color: COLORS.dim, marginTop: "4px", marginLeft: "66px" }}>running</div>}
             {hasTimeline(d.day) && <div style={{ fontSize: "11px", color: COLORS.sage, marginTop: "4px", marginLeft: "66px" }}>◆ timeline by {d.day.timeline.by || "claude"}</div>}
@@ -145,9 +145,13 @@ export default function WeekView({ weekStart, store, now, go, replace }) {
       )}
 
       <div style={{ padding: "18px 20px" }}>
-        <button onClick={() => go({ view: "booking", weekStart })} style={confirmed ? secondaryBtnStyle : primaryBtnStyle}>
-          {confirmed ? (info.stale ? "review booking (changed) →" : "view booking →") : "book week →"}
-        </button>
+        {confirmed ? (
+          <button onClick={() => go({ view: "booking", weekStart })} style={secondaryBtnStyle}>
+            {info.stale ? "view booking (changed since) →" : "view booking →"}
+          </button>
+        ) : (
+          <div style={{ fontSize: "11.5px", color: COLORS.dim }}>not booked yet — ask Claude to book the week</div>
+        )}
       </div>
     </Page>
   );

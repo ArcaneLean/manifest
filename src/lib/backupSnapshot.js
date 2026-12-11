@@ -12,7 +12,7 @@ export const SNAPSHOT_VERSION = 2;
 // refill themselves from their source on the next sync/fetch, and restoring
 // gcalMeta's sync tokens onto a device whose gcalEvents didn't come from
 // them would only confuse incremental sync.
-// `hoursSync` is this device's sync bookkeeping (merge bases), meaningless
+// `hoursSync` is this device's GitLab sync bookkeeping (merge bases), meaningless
 // on another device or after a restore.
 const REBUILDABLE_STORES = new Set(["gcalEvents", "gcalMeta", "weatherCache", "hoursSync"]);
 

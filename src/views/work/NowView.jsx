@@ -5,7 +5,6 @@ import { isOpen } from "../../lib/worktasks/model.js";
 import { nowSections, effortDueBy } from "../../lib/worktasks/select.js";
 import { Page, Header, fmt, linkStyle } from "../hours/ui.jsx";
 import { TaskGroup } from "./WorkTaskRow.jsx";
-import { WorkingStrip } from "./WorkingStrip.jsx";
 import { Fab } from "./ui.jsx";
 
 export default function NowView({ store }) {
@@ -23,7 +22,6 @@ export default function NowView({ store }) {
   return (
     <Page>
       <Header title="~/work" sub={sub} />
-      <WorkingStrip store={store} />
       <TaskGroup label="doing" tasks={s.doing} store={store} color={COLORS.amber} />
       <TaskGroup label="overdue" tasks={s.overdue} store={store} color={COLORS.amber} />
       <TaskGroup label="due in 7 days" tasks={s.dueSoon} store={store} />
