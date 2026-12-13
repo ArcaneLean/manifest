@@ -6,6 +6,7 @@ import { DOMAINS, ROOT_README } from "./domains.js";
 import { hoursDomain } from "./hours/index.js";
 import { tasksDomain, validateTask, validateTemplate, validateTag } from "./tasks/index.js";
 import { ledgerDomain, validateBalance, validateLine, validateDebt, validateAccount } from "./ledger/index.js";
+import { plannerDomain } from "./planner/index.js";
 import { buildLedgerSummary } from "./ledger/summary.js";
 import { nextAnchorDate } from "../templateAnchors.js";
 import { toISO } from "../dateUtils.js";
@@ -43,6 +44,7 @@ describe("syncAll · every domain", () => {
       "ledger/balances/2026.json",
       "ledger/lines.json",
       "ledger/summary.json",
+      "planner/days/README.md",
       "tasks/README.md",
       "tasks/tags.json",
       "tasks/tasks.json",
@@ -185,5 +187,46 @@ describe("nextAnchorDate", () => {
   it("doesn't go back in time for an old completed occurrence", () => {
     const done = [task("a", { templateId: "w", done: true, dueDate: "2026-10-05" })];
     expect(toISO(nextAnchorDate(weekly, done, today))).toBe("2026-12-14");
+  });
+});
+
+describe("syncAll · planner day notes", () => {
+  const NOTE = "# Sun 13 Dec\n\n- [ ] Boodschappen\n- [ ] Eten plannen\n";
+
+  it("pulls Claude's day notes as text and leaves the rest of planner/ alone", async () => {
+    const { remote, local, run } = setup({}, [plannerDomain]);
+    await remote.put("planner/README.md", "# Claude's own\n");
+    await remote.put("planner/preferences.md", "prefs\n");
+    await remote.put("planner/days/2026-12-13.md", NOTE);
+    await remote.put("planner/days/notes.md", "not a day\n");
+    const r = await run();
+    expect(local.data.plannerDays).toEqual([{ date: "2026-12-13", text: NOTE }]);
+    expect(r.invalid).toEqual([]);
+    expect(remote.commits.flatMap((c) => c.paths)).toEqual(["planner/days/README.md"]);
+    expect(remote.files["planner/README.md"].text).toBe("# Claude's own\n");
+  });
+
+  it("pushes a tick as the exact text, and a new day as a new file", async () => {
+    const { remote, local, run } = setup({}, [plannerDomain]);
+    await remote.put("planner/days/2026-12-13.md", NOTE);
+    await run();
+    const ticked = NOTE.replace("- [ ] Boodschappen", "- [x] Boodschappen");
+    local.set("plannerDays", { date: "2026-12-13", text: ticked });
+    local.set("plannerDays", { date: "2026-12-14", text: "# Mon\n" });
+    await run();
+    expect(remote.files["planner/days/2026-12-13.md"].text).toBe(ticked);
+    expect(remote.files["planner/days/2026-12-14.md"].text).toBe("# Mon\n");
+    // Claude rewrites tomorrow: pulled; nothing to push back.
+    const commits = remote.commits.length;
+    await remote.put("planner/days/2026-12-14.md", "# Mon 14 Dec\n\n- [ ] call\n");
+    await run();
+    expect(local.get("plannerDays", "2026-12-14").text).toBe("# Mon 14 Dec\n\n- [ ] call\n");
+    expect(remote.commits.length).toBe(commits);
+  });
+
+  it("names day files after the date", () => {
+    expect(plannerDomain.pathFor("plannerDays", { date: "2026-12-13" })).toBe("planner/days/2026-12-13.md");
+    expect(plannerDomain.storeForPath("planner/days/2026-12-13.json")).toBe(null);
+    expect(plannerDomain.recordLabel("plannerDays", "2026-12-13")).toBe("plan sun 13");
   });
 });

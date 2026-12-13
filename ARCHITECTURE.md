@@ -322,6 +322,7 @@ each app owns its own internal navigation and is otherwise independent.
 | Shortlist | Shortlist | 3-tab switch (won't/could/want) | won't-do/could-do/want-to-do triage over the *same* task+habit+one-off-template records — see §7 "Shortlist" |
 | Ledger | Now, Months (→ month), Plan, Debts (→ debt) | bottom tab bar (4 tabs) + drill-down | personal accounting: assets, debts, monthly bank category totals, expected income/expenses and per-debt prognosis — see §7 "Ledger" |
 | Hobbies | Now, Next, Ideas, Done | bottom tab bar (4 tabs) | entertainment / hobby project tracker: what's on the go, the queue, ideas, and the record; each entry has a free-text "where I am" and its own items (planned work, features, books of a series) — see §7 "Hobbies" |
+| Planner | Day, Days | bottom tab bar (2 tabs) | the days Claude and the owner planned (free-form markdown notes synced from `planner/days/`, §6.2): shows a day, ticks its `- [ ]` checkboxes, edits the note as text — see §7 "Planner". Replaces the archived Day Planner's role, without its fixed structure |
 | Weather | Weather | none (single view) | cycling forecast cross-checked across independent models for the user's recurring ride windows — see §7 "Weather" |
 | *(not built)* | — | — | settings — see §7 |
 
@@ -339,6 +340,7 @@ each app owns its own internal navigation and is otherwise independent.
 | Work (now/projects/board/log) | workTasks, workProjects, workTags, worklog, projects, bookingcodes | workTasks, workProjects, workTags, worklog (start/stop working) | `src/views/work/`; all data loaded once in `WorkTasksApp` and passed down, like Hours |
 | Ledger (now/months/month/plan/debts) | finAccounts, finBalances, finLines, finActuals, finMonths, finDebts | same | `src/views/ledger/`; all data loaded once in `LedgerApp` and passed down, like Hours |
 | Hobbies (now/next/ideas/done) | pursuits | pursuits | `src/views/hobbies/`; loaded once in `HobbiesApp` and passed down, like Work |
+| Planner (day/days) | plannerDays, tasks | plannerDays, tasks (a linked task follows its line's tick) | `src/views/planner/`; notes parsed by `lib/planner/note.js` |
 
 All prototypes so far are standalone artifacts with duplicated seed data and duplicated
 component logic (`Toggle`, `TagChip`, quadrant helpers, date helpers). Consolidating these into
@@ -412,9 +414,13 @@ record per file, named after its key: the merge still works on `{key: record}`
   `tasks/templates.json`, keyed by id. No summary: the raw files are what Claude needs. Tasks may
   carry the optional planning fields (`estimate`, `after`, `when`, §4), validated by
   `validatePlanning`.
-- **`planner/`** is not a domain: it's Claude's own folder (day-planning settings and how the owner
-  and Claude plan days, outside the app). The engine only reads and writes domain folders and the
-  root README, so it never touches it; the root README lists it so any Claude finds it.
+- **Planner** (`sync/planner/`): only the day notes, `planner/days/YYYY-MM-DD.md`, one per day.
+  The rest of `planner/` stays Claude's own folder (its README, `preferences.md`, the card
+  template): the engine only touches a domain's data files and the files it owns, and this
+  domain owns `planner/days/README.md` (the conventions the app reads), not `planner/README.md`.
+  The notes are free-form markdown, so this is a *text* store (`text: "md"` on the store spec):
+  the file is the record's `text` as is (`readFile`/`writeFile` in `files.js`), the record is
+  `{ date, text }`, and the merge works per day like any one-record file.
 - **Ledger** (`sync/ledger/`): `ledger/accounts.json`, `ledger/lines.json`,
   `ledger/debts.json`, `ledger/months.json`, and `ledger/balances/YYYY.json` /
   `ledger/actuals/YYYY.json` (keyed `<month>|<id>`, split per year so they stay small).
@@ -1496,6 +1502,32 @@ These came up in the process and were deliberately deferred — listed here so t
   - **Build**: `.github/workflows/android.yml` builds on changes under `android/` and, on main
     with the signing secrets set, publishes `manifest-1.<run>.apk` as a GitHub release.
     `versionCode` is the run number, so each release installs over the last.
+
+### Planner
+
+The archived Day Planner (day shapes, blocks, opt-in task lists) was too rigid for how days
+actually go. Planning now happens in conversation with Claude (the evening check-in, see
+`planner/README.md` in the data project), and Claude writes each day as a free-form markdown
+note, `planner/days/YYYY-MM-DD.md`. The Planner app is how the owner carries that plan through
+the day on the phone:
+
+- **Day** (default: today, following midnight): the note rendered, first `# heading` as title
+  (minus a leading date, which the header shows anyway), with ‹ › to step through dates and a
+  pencil to edit the whole note as text. A day without a note offers "write a plan".
+- **Days**: every note, today and ahead first, then the past, with ticked/total.
+- **Reading** (`lib/planner/note.js`): a small markdown subset (headings, lists with wrapped and
+  nested items, `- [ ]`/`- [x]` checkboxes, paragraphs, quotes, `---`, simple tables, inline
+  bold/italic/code/strike/links); anything else is plain text, so unusual days can be written
+  however suits them. An item starting with a time (`09:30`, `~21:15`, `15:30–16:30`) gets a
+  time column, and today's item whose time it is now is highlighted.
+- **Ticking** changes only the `[ ]`/`[x]` of that one line, on the note as it is in the database
+  at that moment; if the line changed meanwhile (a sync), it's found again by its content, or the
+  tick is refused with a hint. Every other byte of Claude's text is kept.
+- **Linked tasks**: a line ending in `<!-- task:<id> -->` (hidden when shown) completes that task
+  in the Task manager when ticked and reopens it when unticked, through `useTasks().toggleTask`,
+  so a recurring task gets its next occurrence as usual. Claude ticks the line when it marks a
+  linked task done itself.
+- The conventions are in the app-owned `planner/days/README.md` for Claude.
 
 ## 8. Suggested build order for Claude Code
 

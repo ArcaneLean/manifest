@@ -101,7 +101,7 @@ async function syncOnce({ remote, local, domains, rootReadme, todayISO, force })
       for (const p of tree.map((t) => t.path).filter((p) => d.storeForPath(p) === store)) {
         const got = await fetchFile(p);
         try {
-          fromRemote.push(...Object.values(got.text !== undefined ? d.decode(p, parseFile(got.text, p)) : got.obj));
+          fromRemote.push(...Object.values(got.text !== undefined ? d.readFile(p, got.text) : got.obj));
         } catch {
           // Reported by the main pass.
         }
@@ -161,7 +161,7 @@ async function syncOnce({ remote, local, domains, rootReadme, todayISO, force })
       let remoteObj = got.obj;
       if (got.text !== undefined) {
         try {
-          remoteObj = d.decode(path, parseFile(got.text, path));
+          remoteObj = d.readFile(path, got.text);
         } catch (e) {
           // A broken file is left alone entirely: not pulled, not pushed over.
           invalid.push({ domain: d.id, path, key: null, error: e.message });
@@ -184,7 +184,7 @@ async function syncOnce({ remote, local, domains, rootReadme, todayISO, force })
         // The one record of a one-record file is gone: so is the file.
         if (exists) actions.push({ action: "delete", path, lastCommitId: got.meta?.lastCommitId });
       } else if ((exists || Object.keys(r.nextRemote).length) && !sameRecord(r.nextRemote, remoteObj)) {
-        written = serializeFile(d.encode(path, r.nextRemote));
+        written = d.writeFile(path, r.nextRemote);
         actions.push({ action: exists ? "update" : "create", path, content: written, lastCommitId: got.meta?.lastCommitId });
       }
       next[path] = {

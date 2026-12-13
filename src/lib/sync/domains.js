@@ -9,9 +9,10 @@
 import { hoursDomain } from "./hours/index.js";
 import { tasksDomain } from "./tasks/index.js";
 import { ledgerDomain } from "./ledger/index.js";
+import { plannerDomain } from "./planner/index.js";
 import ROOT_README from "./README.md?raw";
 
-export const DOMAINS = [hoursDomain, tasksDomain, ledgerDomain];
+export const DOMAINS = [hoursDomain, tasksDomain, ledgerDomain, plannerDomain];
 export const DOMAIN_IDS = DOMAINS.map((d) => d.id);
 export { ROOT_README };
 

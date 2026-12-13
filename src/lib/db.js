@@ -10,7 +10,7 @@ import { CHANNEL, dbNameFor } from "./channel.js";
 // bump / migration just to add a store.
 // PR previews get their own database (`manifest@pr-<n>`) — see channel.js.
 const DB_NAME = dbNameFor(CHANNEL);
-const DB_VERSION = 16;
+const DB_VERSION = 17;
 
 let dbPromise = null;
 
@@ -190,6 +190,10 @@ export function getDB() {
         // name when Task manager and Ledger started syncing too (§6.2
         // "GitLab sync"): it holds their files as well.
         ensureStore(db, "hoursSync", { keyPath: "id" });
+        // v17: Planner app — see ARCHITECTURE.md §7 ("Planner"). One row per
+        // planned day, { date, text }: the day's free-form markdown note,
+        // synced as planner/days/<date>.md with the GitLab data project.
+        ensureStore(db, "plannerDays", { keyPath: "date" });
         if (db.objectStoreNames.contains("weatherCache")) db.deleteObjectStore("weatherCache");
         db.createObjectStore("weatherCache", { keyPath: "key" });
       },
