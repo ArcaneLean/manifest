@@ -73,6 +73,13 @@ interface Task {
   createdAt: number;
   completedAt: number | null; // set when `done` flips true, cleared when un-done;
                                // drives the 30-day auto-purge of completed tasks
+  estimatedMinutes?: number | null; // single estimate, set from TaskEditModal
+  // Planning fields, written by Claude while planning days with the owner (planner/README.md in
+  // the data project, §6.2). No UI: the app only keeps them (updateTask spreads the record) and
+  // the sync validator checks their shape.
+  estimate?: { min: number; max: number } | null; // whole minutes, min <= max; wins over estimatedMinutes
+  after?: string[] | null;                         // task ids to do first
+  when?: "morning" | "day" | "evening" | null;     // when it can only or best be done
 }
 
 interface Tag {
@@ -402,7 +409,12 @@ record per file, named after its key: the merge still works on `{key: record}`
   each of Claude's actions (arrive, leave, a timeline, a booking) is one small file. Plus the
   app-owned calculator `hours/tools/hours.mjs` (see "Hours with Claude" below).
 - **Task manager** (`sync/tasks/`): `tasks/tasks.json`, `tasks/tags.json`,
-  `tasks/templates.json`, keyed by id. No summary: the raw files are what Claude needs.
+  `tasks/templates.json`, keyed by id. No summary: the raw files are what Claude needs. Tasks may
+  carry the optional planning fields (`estimate`, `after`, `when`, §4), validated by
+  `validatePlanning`.
+- **`planner/`** is not a domain: it's Claude's own folder (day-planning settings and how the owner
+  and Claude plan days, outside the app). The engine only reads and writes domain folders and the
+  root README, so it never touches it; the root README lists it so any Claude finds it.
 - **Ledger** (`sync/ledger/`): `ledger/accounts.json`, `ledger/lines.json`,
   `ledger/debts.json`, `ledger/months.json`, and `ledger/balances/YYYY.json` /
   `ledger/actuals/YYYY.json` (keyed `<month>|<id>`, split per year so they stay small).

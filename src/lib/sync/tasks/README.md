@@ -30,7 +30,10 @@ There is no summary file: read the tasks directly, and resolve tag ids through `
   "dueDate": "2026-12-14",
   "templateId": null,
   "createdAt": 1765400000000,
-  "completedAt": null
+  "completedAt": null,
+  "estimate": { "min": 15, "max": 30 },
+  "after": [],
+  "when": null
 }
 ```
 
@@ -47,6 +50,22 @@ There is no summary file: read the tasks directly, and resolve tag ids through `
 - `createdAt` / `completedAt`: Unix timestamps in **milliseconds**. `completedAt` is null while
   the task is open.
 - `done`: true when completed. A task is *overdue* when it's open and its `dueDate` is before today.
+
+#### Planning fields (optional)
+
+The owner plans days with Claude (see `planner/README.md`). These fields are for that; the app
+keeps them when a task is edited on the phone but has no screen for them. Leave them out, or set
+them to null, when they're unknown.
+
+- `estimate`: `{ "min": 15, "max": 45 }`, how long the task takes, in whole minutes (`min` ≤
+  `max`). A range on purpose: "somewhere between 15 and 45 minutes" is the honest answer for most
+  tasks. Set it when the owner says how long something takes, or agrees with a guess.
+- `estimatedMinutes`: the app's older single estimate, set from its edit screen. When both are
+  there, `estimate` wins; otherwise read `estimatedMinutes: n` as `{ min: n, max: n }`.
+- `after`: a list of task ids that should be done first ("request a new ID card" after "make ID
+  photos"). The ids must be of tasks in this file.
+- `when`: `"morning"`, `"day"` or `"evening"`, when the task can only or best be done then
+  (needs daylight, needs shops open, only after the kids sleep). Null for any time.
 
 ### A tag (`tasks/tags.json`)
 

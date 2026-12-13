@@ -114,6 +114,7 @@ describe("syncAll · every domain", () => {
 describe("task manager validation", () => {
   it("accepts what the app writes", () => {
     expect(validateTask(task("x1"), "x1")).toBe(null);
+    expect(validateTask(task("x2", { estimatedMinutes: 10 }), "x2")).toBe(null);
     expect(validateTag(TAG, "t1")).toBe(null);
     expect(validateTemplate({ id: "p1", text: "bins", urgent: false, important: false, tags: [], recurring: { type: "weekly", days: [1], dateField: "due" } }, "p1")).toBe(null);
     expect(validateTemplate({ id: "p2", text: "one-off", urgent: false, important: false, tags: [], recurring: null }, "p2")).toBe(null);
@@ -123,7 +124,15 @@ describe("task manager validation", () => {
     ["tags that aren't a list", task("x", { tags: "home" })],
     ["a bad date", task("x", { dueDate: "12-12-2026" })],
     ["done as text", task("x", { done: "yes" })],
+    ["an estimate with min above max", task("x", { estimate: { min: 60, max: 30 } })],
+    ["an estimate in hours", task("x", { estimate: { min: 0.5, max: 1 } })],
+    ["after as one id", task("x", { after: "y" })],
+    ["an unknown when", task("x", { when: "night" })],
   ])("refuses a task with %s", (_, t) => expect(validateTask(t, "x")).toBeTruthy());
+  it("accepts the planning fields", () => {
+    expect(validateTask(task("x", { estimate: { min: 15, max: 45 }, after: ["y"], when: "evening" }), "x")).toBe(null);
+    expect(validateTask(task("x", { estimate: null, after: null, when: null }), "x")).toBe(null);
+  });
   it("refuses a weekly template without days", () => {
     expect(validateTemplate({ id: "p", text: "x", urgent: false, important: false, tags: [], recurring: { type: "weekly", days: [] } }, "p")).toBeTruthy();
   });

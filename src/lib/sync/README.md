@@ -12,6 +12,7 @@ Claude may change. **Read that README before reading or writing the folder.**
 | `hours/` | Hours | work hours: a file per day and per booked week, booking codes, and the calculator Claude runs for every hours number | `hours/README.md` |
 | `tasks/` | Task manager | personal tasks, tags, task templates (one-off and recurring) | `tasks/README.md` |
 | `ledger/` | Ledger | personal finances: accounts and balances, the bank's monthly category totals, expected income/expenses, debts | `ledger/README.md` |
+| `planner/` | none: Claude's | day planning with the owner: settings (sleep, wake, work hours, meals) and how Claude and the owner plan days together. The app doesn't sync or touch it | `planner/README.md` |
 
 A folder can be missing when the owner has switched that app's sync off on the phone.
 

@@ -23,7 +23,7 @@ export function validateTask(t, key) {
   if (!optional(t.templateId, (v) => typeof v === "string")) return "templateId must be a template id or null";
   if (!optional(t.createdAt, Number.isFinite)) return "createdAt must be a timestamp (ms)";
   if (!optional(t.completedAt, Number.isFinite)) return "completedAt must be a timestamp (ms) or null";
-  return null;
+  return validatePlanning(t);
 }
 
 const DATE_FIELDS = ["due", "start", "both"];
@@ -57,6 +57,22 @@ export function validateTag(t, key) {
   if (e) return e;
   if (!isText(t.name)) return "name must be non-empty text";
   if (typeof t.color !== "string" || !/^#[0-9a-fA-F]{6}$/.test(t.color)) return 'color must be a hex color like "#5b8fb9"';
+  return null;
+}
+
+const WHEN = ["morning", "day", "evening"];
+const isMinutes = (v) => Number.isInteger(v) && v >= 0 && v <= 1440;
+
+// Optional planning fields that Claude's day planner reads (planner/README.md in the data
+// project). The app keeps them on edit (updateTask spreads the record) but has no UI for them.
+export function validatePlanning(t) {
+  if (!optional(t.estimatedMinutes, (v) => Number.isFinite(v) && v >= 0)) return "estimatedMinutes must be minutes (0 or more) or null";
+  if (t.estimate != null) {
+    const e = t.estimate;
+    if (typeof e !== "object" || !isMinutes(e.min) || !isMinutes(e.max) || e.min > e.max) return "estimate must be { min, max } in whole minutes with min ≤ max, or null";
+  }
+  if (!optional(t.after, (v) => Array.isArray(v) && v.every((x) => typeof x === "string"))) return "after must be a list of task ids or null";
+  if (!optional(t.when, (v) => WHEN.includes(v))) return `when must be one of ${WHEN.join(", ")} or null`;
   return null;
 }
 
