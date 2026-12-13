@@ -10,6 +10,7 @@ import WeatherApp from "./apps/WeatherApp.jsx";
 import WorkTasksApp from "./apps/WorkTasksApp.jsx";
 import LedgerApp from "./apps/LedgerApp.jsx";
 import HobbiesApp from "./apps/HobbiesApp.jsx";
+import PlannerApp from "./apps/PlannerApp.jsx";
 import { UpdatePrompt } from "./UpdatePrompt.jsx";
 import { PreviewBand } from "./components/PreviewBand.jsx";
 
@@ -17,6 +18,7 @@ import { PreviewBand } from "./components/PreviewBand.jsx";
 // ARCHITECTURE.md §5/§7.
 const APPS = {
   taskmanager: TaskManagerApp,
+  planner: PlannerApp,
   countdowns: CountdownsApp,
   work: WorkTasksApp,
   hours: HoursApp,

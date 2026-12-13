@@ -13,6 +13,8 @@ export const ROOT_README_PATH = "README.md";
 //     partPattern: "\\d{4}-\\d{2}" }
 //   { key, folder: "days", single: true,                -> <dir>/days/2026/2026-12-11.json, the record
 //     part: (r) => "2026/2026-12-11", partPattern }        itself; the key is the file name
+//   { key, folder: "days", single: true, text: "md",    -> <dir>/days/2026-12-13.md: plain text, the
+//     part, partPattern }                                  record { [key]: name, text } (Planner)
 // plus the domain's own hooks (see domains.js for the full shape). Files of
 // `single` stores hold one record so Claude can write one day or one booking
 // without rewriting a whole month; the engine still sees { key: record }.
@@ -21,11 +23,11 @@ export function defineDomain({ dir, stores, rank = {}, ...rest }) {
   const folders = [];
   for (const [name, spec] of Object.entries(stores)) {
     if (spec.file) fixed[`${dir}/${spec.file}`] = name;
-    else folders.push([new RegExp(`^${dir}/${spec.folder}/${spec.partPattern}\\.json$`), name]);
+    else folders.push([new RegExp(`^${dir}/${spec.folder}/${spec.partPattern}\\.${spec.text || "json"}$`), name]);
   }
   const pathFor = (name, r) => {
     const spec = stores[name];
-    return spec.file ? `${dir}/${spec.file}` : `${dir}/${spec.folder}/${spec.part(r)}.json`;
+    return spec.file ? `${dir}/${spec.file}` : `${dir}/${spec.folder}/${spec.part(r)}.${spec.text || "json"}`;
   };
   const storeForPath = (path) => {
     if (fixed[path]) return fixed[path];
@@ -33,7 +35,14 @@ export function defineDomain({ dir, stores, rank = {}, ...rest }) {
     return null;
   };
   const isSingle = (path) => !!stores[storeForPath(path)]?.single;
-  const keyOfSingle = (path) => path.slice(path.lastIndexOf("/") + 1).replace(/\.json$/, "");
+  const keyOfSingle = (path) => path.slice(path.lastIndexOf("/") + 1).replace(/\.[a-z]+$/, "");
+  const decode = (path, obj) => (isSingle(path) ? { [keyOfSingle(path)]: obj } : obj);
+  const encode = (path, records) => (isSingle(path) ? Object.values(records)[0] : records);
+  // A text store's file is the record's `text`, as is (one record per file).
+  const textSpec = (path) => {
+    const spec = stores[storeForPath(path)];
+    return spec?.text ? spec : null;
+  };
   return {
     dir,
     stores,
@@ -46,8 +55,18 @@ export function defineDomain({ dir, stores, rank = {}, ...rest }) {
     storeForPath,
     isSingle,
     // File content <-> { key: record }.
-    decode: (path, obj) => (isSingle(path) ? { [keyOfSingle(path)]: obj } : obj),
-    encode: (path, records) => (isSingle(path) ? Object.values(records)[0] : records),
+    decode,
+    encode,
+    // File text <-> { key: record }, for JSON and text stores alike.
+    readFile(path, text) {
+      const spec = textSpec(path);
+      if (!spec) return decode(path, parseFile(text, path));
+      const key = keyOfSingle(path);
+      return { [key]: { [spec.key]: key, text } };
+    },
+    writeFile(path, records) {
+      return textSpec(path) ? String(Object.values(records)[0].text) : serializeFile(encode(path, records));
+    },
     // Processing order: a store another store is validated against goes first.
     rank: (name) => rank[name] ?? 1,
     // { storeName: [records] } -> { path: { key: record } }
